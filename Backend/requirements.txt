@@ -1,0 +1,5 @@
+fastapi[standard]
+google-genai
+groq
+python-dotenv
+pandas

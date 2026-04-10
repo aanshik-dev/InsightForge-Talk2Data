@@ -1,0 +1,15 @@
+# Environments
+Backend/venv/
+.env
+
+# Python cache
+__pycache__/
+*.py[cod]
+
+# Node / React
+Frontend/node_modules/
+Frontend/dist/
+
+# System files
+.DS_Store
+Thumbs.db

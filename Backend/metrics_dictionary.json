@@ -1,0 +1,6 @@
+{
+  "revenue": "The sum of the 'amount' column in transactions.csv where 'category' is 'Salary'.",
+  "active_user": "A customer who is marked 'True' in the 'is_active' column of customers.csv and has an 'Active' status in accounts.csv.",
+  "churn_rate": "The percentage of total customers who have an 'account_status' of 'Closed' or 'Frozen'.",
+  "high_value_customer": "Any customer in the 'Platinum' segment with a total balance across all accounts exceeding 1,000,000."
+}
