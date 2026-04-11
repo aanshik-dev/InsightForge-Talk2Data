@@ -1,7 +1,6 @@
 import os
-import pandas as pd
 import sqlite3
-import json
+import pandas as pd
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
@@ -19,11 +18,9 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-# Shared memory database
+# Shared in-memory database
 conn = sqlite3.connect(":memory:", check_same_thread=False)
 agent_manager = AgentManager()
-
-
 
 
 def init_database():
@@ -38,11 +35,12 @@ def init_database():
         return "Schema not loaded."
 
     schema_context = "BUSINESS METRICS & DATA DICTIONARY:\n"
-    
+
     # Load all CSVs into SQLite
     for file in os.listdir(dataset_path):
         if file.endswith(".csv"):
             table_name = os.path.splitext(file)[0].lower()
+<<<<<<< HEAD
             file_path = os.path.join(dataset_path, file)
             try:
                 df = pd.read_csv(file_path)
@@ -55,41 +53,58 @@ def init_database():
                 print(f"⚠️ Failed to load {file}: {e}")
 
     # Build Table Schema string
+=======
+            df = pd.read_csv(os.path.join(dataset_path, file))
+            df.to_sql(table_name, conn, if_exists="replace", index=False)
+
+            # Special handling for data dictionary to help the LLM
+            if table_name == "data_dictionary":
+                schema_context += df.to_string(index=False) + "\n"
+
+    # Build schema string from all tables except data_dictionary
+>>>>>>> fc5a8ea77b344b1fd8accf5cda00aa06510cfdc8
     cursor = conn.cursor()
     cursor.execute("SELECT name FROM sqlite_master WHERE type='table' AND name != 'data_dictionary';")
     tables = [row[0] for row in cursor.fetchall()]
-    
+
     table_info = "\nDATABASE SCHEMA:\n"
     for table in tables:
         cursor.execute(f"PRAGMA table_info({table})")
         cols = [f"{col[1]} ({col[2]})" for col in cursor.fetchall()]
         table_info += f"- {table}: {', '.join(cols)}\n"
-    
+
     return schema_context + table_info
 
-# Initialize global context
+
+# Initialize global schema context
 GLOBAL_SCHEMA = init_database()
+
 
 class QueryRequest(BaseModel):
     query: str
 
+
 @app.post("/api/analyze")
 async def analyze(request: QueryRequest):
     try:
-        # 1. Generate SQL using the Data Dictionary for context
-        sql_query = agent_manager.generate_sql(request.query, GLOBAL_SCHEMA)
-        
-        # 2. Execute
-        df_result = pd.read_sql_query(sql_query, conn)
-        data = df_result.to_dict(orient="records")
+        # Agent 1 — Table Selector: find relevant tables for this query
+        relevant_tables = agent_manager.select_tables(request.query, GLOBAL_SCHEMA)
 
-        # 3. Generate Insights
+        # Agent 2 — SQL Generator: generate SQL using relevant tables + full schema
+        sql_query = agent_manager.generate_sql(request.query, GLOBAL_SCHEMA, relevant_tables)
+
+        # Agent 3 — Execution Agent: run SQL against the in-memory DB
+        data, columns = agent_manager.execute_sql(sql_query, conn)
+
+        # Agent 4 — Insight Generator: analyze results and return structured insights
         insights = agent_manager.generate_insights(request.query, data)
 
         return {
-            "data": data,
-            "sql": sql_query,
-            "insights": insights
+            "data"           : data,
+            "columns"        : columns,
+            "sql"            : sql_query,
+            "relevant_tables": relevant_tables,
+            "insights"       : insights,
         }
     except Exception as e:
         print(f"Error: {e}")

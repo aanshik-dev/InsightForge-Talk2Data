@@ -30,3 +30,4 @@ python -m venv venv  # Create a virtual environment
 .\venv\Scripts\activate  # Activate the virtual environment
 pip install fastapi[standard] google-generativeai groq python-dotenv pandas  # Install dependencies
 ```
+set up your .env file by modifying the .env.example
