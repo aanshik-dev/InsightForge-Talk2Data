@@ -4,6 +4,7 @@ import Documentation from "./Components/Documentation";
 import APIReference from "./Components/API Reference";
 import Navbar from "./Components/Navbar";
 import Home from "./Pages/Home";
+import Footer from "./Components/Footer";
 
 const App = () => {
   return (
@@ -16,6 +17,7 @@ const App = () => {
             <Route path="/documentation" element={<Documentation />} />
             <Route path="/api-reference" element={<APIReference />} />
           </Routes>
+          <Footer />
         </div>
       </BrowserRouter>
     </>

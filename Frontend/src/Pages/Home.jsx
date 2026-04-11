@@ -52,47 +52,76 @@ export default function Home() {
   };
 
   return (
-    <div className="min-h-screen bg-zinc-950 text-zinc-100">
-      <header className="border-b border-zinc-900 bg-zinc-950/50 backdrop-blur-xl sticky top-0 z-50">
-        <div className="max-w-7xl mx-auto px-6 h-16 flex items-center justify-between">
-          <div className="flex items-center gap-3">
-            <div className="w-8 h-8 bg-zinc-100 rounded-lg flex items-center justify-center">
-              {/* <Zap className="w-5 h-5 text-zinc-950" /> */}
-            </div>
-            <span className="font-bold text-xl tracking-tight">TALKTODATA</span>
-          </div>
-          <div className="flex items-center gap-4">
-            {/* <Github className="w-5 h-5 text-zinc-400" /> */}
-            <div className="flex items-center gap-2 px-3 py-1.5 bg-zinc-900 rounded-full border border-zinc-800">
-              <div className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
-              <span className="text-[10px] font-bold text-zinc-400 uppercase tracking-wider">
-                Engine Online
-              </span>
-            </div>
-          </div>
-        </div>
-      </header>
-
-      <main className="max-w-7xl mx-auto px-6 py-12 space-y-12">
-        <section className="text-center space-y-4">
-          <h1 className="text-5xl font-bold tracking-tight">
-            Talk to your <span className="text-zinc-500">CSVs.</span>
+    <div className="min-h-screen bg-zinc-950 text-zinc-100 selection:bg-zinc-100 selection:text-zinc-950">
+      <main className="max-w-7xl mx-auto px-6 py-12 space-y-16">
+        {/* Hero Section */}
+        <section className="text-center space-y-6 max-w-3xl mx-auto">
+          <h1 className="text-5xl md:text-7xl font-bold tracking-tight leading-[1.1]">
+            Query your data in{" "}
+            <span className="text-zinc-500">plain English.</span>
           </h1>
-          <p className="text-zinc-400 text-lg">
-            Instant SQL insights from your datasets using Llama 3.
+          <p className="text-zinc-400 text-lg md:text-xl leading-relaxed">
+            Antigravity uses a multi-agent architecture to transform natural
+            language into verified SQL insights with transparent data sources.
           </p>
         </section>
 
-        <QueryInterface
-          onQuery={handleQuery}
-          isLoading={isLoading}
-          steps={steps}
-        />
+        {/* Query Section */}
+        <section className="space-y-12">
+          <QueryInterface
+            onQuery={handleQuery}
+            isLoading={isLoading}
+            steps={steps}
+          />
 
-        <div className="max-w-5xl mx-auto">
-          {results && <DataDisplay {...results} />}
-          {error && <DataDisplay error={error} />}
-        </div>
+          <div className="max-w-4xl mx-auto">
+            {results ? (
+              <DataDisplay {...results} />
+            ) : error ? (
+              <DataDisplay
+                data={[]}
+                sql=""
+                insights={{ summary: "", insights: [], chartType: "none" }}
+                error={error}
+              />
+            ) : (
+              !isLoading && (
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+                  {[
+                    {
+                      icon: "material-symbols:shield-outline",
+                      title: "Secure Execution",
+                      desc: "Read-only database access with parameterized queries.",
+                    },
+                    {
+                      icon: "tabler:clock",
+                      title: "Fast Responses",
+                      desc: "Optimized query execution and semantic caching.",
+                    },
+                    {
+                      icon: "mage:stack-fill",
+                      title: "Multi-Agent",
+                      desc: "Domain-specific agents for selection, generation, and insights.",
+                    },
+                  ].map((feature, i) => (
+                    <div
+                      key={i}
+                      className="p-6 rounded-2xl bg-zinc-900/30 border border-zinc-900 space-y-4"
+                    >
+                      <Icon className="text-zinc-500 " icon={feature.icon} />
+                      <h3 className="font-semibold text-zinc-100">
+                        {feature.title}
+                      </h3>
+                      <p className="text-sm text-zinc-500 leading-relaxed">
+                        {feature.desc}
+                      </p>
+                    </div>
+                  ))}
+                </div>
+              )
+            )}
+          </div>
+        </section>
       </main>
     </div>
   );
