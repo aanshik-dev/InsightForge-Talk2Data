@@ -23,22 +23,37 @@ app.add_middleware(
 conn = sqlite3.connect(":memory:", check_same_thread=False)
 agent_manager = AgentManager()
 
+
+
+
 def init_database():
-    dataset_path = "../Resources/Dataset/"
+    # we just need to look into the 'Database' folder directly.
+    dataset_path = os.path.join(os.getcwd(), "Database")
+    
+    # Debug print to see exactly where it's looking
+    print(f"🔍 Searching for CSVs in: {dataset_path}")
+
+    if not os.path.exists(dataset_path):
+        print(f"❌ ERROR: Dataset path not found at {dataset_path}")
+        return "Schema not loaded."
+
     schema_context = "BUSINESS METRICS & DATA DICTIONARY:\n"
     
     # Load all CSVs into SQLite
     for file in os.listdir(dataset_path):
         if file.endswith(".csv"):
             table_name = os.path.splitext(file)[0].lower()
-            df = pd.read_csv(os.path.join(dataset_path, file))
-            df.to_sql(table_name, conn, if_exists="replace", index=False)
-            
-            # Special handling for the dictionary to help the LLM
-            if table_name == "data_dictionary":
-                dict_text = df.to_string(index=False)
-                schema_context += dict_text + "\n"
-    
+            file_path = os.path.join(dataset_path, file)
+            try:
+                df = pd.read_csv(file_path)
+                df.to_sql(table_name, conn, if_exists="replace", index=False)
+                print(f"✅ Loaded table: {table_name}")
+                
+                if table_name == "data_dictionary":
+                    schema_context += df.to_string(index=False) + "\n"
+            except Exception as e:
+                print(f"⚠️ Failed to load {file}: {e}")
+
     # Build Table Schema string
     cursor = conn.cursor()
     cursor.execute("SELECT name FROM sqlite_master WHERE type='table' AND name != 'data_dictionary';")
