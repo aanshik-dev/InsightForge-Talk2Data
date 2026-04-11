@@ -40,20 +40,6 @@ def init_database():
     for file in os.listdir(dataset_path):
         if file.endswith(".csv"):
             table_name = os.path.splitext(file)[0].lower()
-<<<<<<< HEAD
-            file_path = os.path.join(dataset_path, file)
-            try:
-                df = pd.read_csv(file_path)
-                df.to_sql(table_name, conn, if_exists="replace", index=False)
-                print(f"✅ Loaded table: {table_name}")
-                
-                if table_name == "data_dictionary":
-                    schema_context += df.to_string(index=False) + "\n"
-            except Exception as e:
-                print(f"⚠️ Failed to load {file}: {e}")
-
-    # Build Table Schema string
-=======
             df = pd.read_csv(os.path.join(dataset_path, file))
             df.to_sql(table_name, conn, if_exists="replace", index=False)
 
@@ -62,7 +48,6 @@ def init_database():
                 schema_context += df.to_string(index=False) + "\n"
 
     # Build schema string from all tables except data_dictionary
->>>>>>> fc5a8ea77b344b1fd8accf5cda00aa06510cfdc8
     cursor = conn.cursor()
     cursor.execute("SELECT name FROM sqlite_master WHERE type='table' AND name != 'data_dictionary';")
     tables = [row[0] for row in cursor.fetchall()]

@@ -33,12 +33,12 @@ export default function DataDisplay({ data, sql, insights, error }) {
 
   const renderChart = () => {
     if (
-      !insights ||
       insights.chartType === "none" ||
       !insights.chartConfig ||
-      !data?.length
+      data.length === 0
     )
       return null;
+
     const { xAxis, yAxis } = insights.chartConfig;
 
     return (
@@ -68,7 +68,9 @@ export default function DataDisplay({ data, sql, insights, error }) {
                 contentStyle={{
                   backgroundColor: "#18181b",
                   border: "1px solid #27272a",
+                  borderRadius: "8px",
                 }}
+                itemStyle={{ color: "#f4f4f5" }}
               />
               <Bar dataKey={yAxis} fill="#f4f4f5" radius={[4, 4, 0, 0]} />
             </BarChart>
@@ -96,13 +98,16 @@ export default function DataDisplay({ data, sql, insights, error }) {
                 contentStyle={{
                   backgroundColor: "#18181b",
                   border: "1px solid #27272a",
+                  borderRadius: "8px",
                 }}
+                itemStyle={{ color: "#f4f4f5" }}
               />
               <Line
                 type="monotone"
                 dataKey={yAxis}
                 stroke="#f4f4f5"
                 strokeWidth={2}
+                dot={{ fill: "#f4f4f5" }}
               />
             </LineChart>
           ) : (
@@ -111,15 +116,27 @@ export default function DataDisplay({ data, sql, insights, error }) {
                 data={data}
                 dataKey={yAxis}
                 nameKey={xAxis}
+                cx="50%"
+                cy="50%"
                 outerRadius={80}
                 fill="#8884d8"
                 label
               >
-                {data.map((_, index) => (
-                  <Cell key={index} fill={COLORS[index % COLORS.length]} />
+                {data.map((entry, index) => (
+                  <Cell
+                    key={`cell-${index}`}
+                    fill={COLORS[index % COLORS.length]}
+                  />
                 ))}
               </Pie>
-              <Tooltip />
+              <Tooltip
+                contentStyle={{
+                  backgroundColor: "#18181b",
+                  border: "1px solid #27272a",
+                  borderRadius: "8px",
+                }}
+                itemStyle={{ color: "#f4f4f5" }}
+              />
             </PieChart>
           )}
         </ResponsiveContainer>
@@ -136,40 +153,46 @@ export default function DataDisplay({ data, sql, insights, error }) {
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
         <div className="lg:col-span-2 space-y-6">
           <div className="bg-zinc-900/50 border border-zinc-800 rounded-2xl overflow-hidden">
-            <div className="bg-zinc-800/50 px-6 py-3 border-b border-zinc-800 flex items-center gap-2">
+            <div className="bg-zinc-800/50 px-6 py-3 border-bottom border-zinc-800 flex items-center gap-2">
               <Info className="w-4 h-4 text-zinc-400" />
-              <span className="text-xs font-semibold text-zinc-400 uppercase">
+              <span className="text-xs font-semibold text-zinc-400 uppercase tracking-wider">
                 Analysis Summary
               </span>
             </div>
             <div className="p-6">
-              <p className="text-zinc-100 text-lg">{insights?.summary}</p>
+              <p className="text-zinc-100 text-lg leading-relaxed">
+                {insights.summary}
+              </p>
             </div>
           </div>
+
           <div className="bg-zinc-900/50 border border-zinc-800 rounded-2xl overflow-hidden">
-            <div className="bg-zinc-800/50 px-6 py-3 border-b border-zinc-800 flex items-center gap-2">
+            <div className="bg-zinc-800/50 px-6 py-3 border-bottom border-zinc-800 flex items-center gap-2">
               <Terminal className="w-4 h-4 text-zinc-400" />
-              <span className="text-xs font-semibold text-zinc-400 uppercase">
-                SQL
+              <span className="text-xs font-semibold text-zinc-400 uppercase tracking-wider">
+                Generated SQL
               </span>
             </div>
             <div className="p-6">
-              <code className="text-zinc-400 text-sm font-mono">{sql}</code>
+              <code className="text-zinc-400 text-sm font-mono block whitespace-pre-wrap">
+                {sql}
+              </code>
             </div>
           </div>
         </div>
-        <div className="bg-zinc-900/50 border border-zinc-800 rounded-2xl overflow-hidden">
-          <div className="bg-zinc-800/50 px-6 py-3 border-b border-zinc-800 flex items-center gap-2">
+
+        <div className="bg-zinc-900/50 border border-zinc-800 rounded-2xl overflow-hidden h-fit">
+          <div className="bg-zinc-800/50 px-6 py-3 border-bottom border-zinc-800 flex items-center gap-2">
             <Lightbulb className="w-4 h-4 text-zinc-400" />
-            <span className="text-xs font-semibold text-zinc-400 uppercase">
-              Insights
+            <span className="text-xs font-semibold text-zinc-400 uppercase tracking-wider">
+              Key Insights
             </span>
           </div>
           <div className="p-6 space-y-4">
-            {insights?.insights.map((text, i) => (
-              <div key={i} className="flex gap-3 text-sm text-zinc-300">
-                <div className="w-1.5 h-1.5 rounded-full bg-zinc-500 mt-1.5 shrink-0" />
-                {text}
+            {insights.insights.map((insight, i) => (
+              <div key={i} className="flex gap-3">
+                <div className="w-1.5 h-1.5 rounded-full bg-zinc-500 mt-2 shrink-0" />
+                <p className="text-zinc-300 text-sm">{insight}</p>
               </div>
             ))}
           </div>
@@ -179,36 +202,41 @@ export default function DataDisplay({ data, sql, insights, error }) {
       {renderChart()}
 
       <div className="bg-zinc-900/50 border border-zinc-800 rounded-2xl overflow-hidden">
-        <div className="bg-zinc-800/50 px-6 py-3 border-b border-zinc-800 flex justify-between">
-          <span className="text-xs font-semibold text-zinc-400 uppercase">
-            Raw Data
+        <div className="bg-zinc-800/50 px-6 py-3 border-bottom border-zinc-800 flex items-center justify-between">
+          <div className="flex items-center gap-2">
+            <Table className="w-4 h-4 text-zinc-400" />
+            <span className="text-xs font-semibold text-zinc-400 uppercase tracking-wider">
+              Raw Data
+            </span>
+          </div>
+          <span className="text-[10px] text-zinc-500 font-mono">
+            {data.length} rows returned
           </span>
-          <span className="text-[10px] text-zinc-500">{data?.length} rows</span>
         </div>
         <div className="overflow-x-auto">
-          <table className="w-full text-left text-sm">
+          <table className="w-full text-left border-collapse">
             <thead>
               <tr className="border-b border-zinc-800">
-                {data?.length > 0 &&
-                  Object.keys(data[0]).map((k) => (
+                {data.length > 0 &&
+                  Object.keys(data[0]).map((key) => (
                     <th
-                      key={k}
-                      className="px-6 py-4 text-zinc-500 uppercase text-[10px]"
+                      key={key}
+                      className="px-6 py-4 text-xs font-semibold text-zinc-500 uppercase tracking-wider"
                     >
-                      {k}
+                      {key}
                     </th>
                   ))}
               </tr>
             </thead>
-            <tbody>
-              {data?.map((row, i) => (
-                <tr
-                  key={i}
-                  className="border-b border-zinc-900/50 hover:bg-zinc-800/30"
-                >
-                  {Object.values(row).map((v, j) => (
-                    <td key={j} className="px-6 py-4 text-zinc-300 font-mono">
-                      {v?.toString()}
+            <tbody className="divide-y divide-zinc-800/50">
+              {data.map((row, i) => (
+                <tr key={i} className="hover:bg-zinc-800/30 transition-colors">
+                  {Object.values(row).map((val, j) => (
+                    <td
+                      key={j}
+                      className="px-6 py-4 text-sm text-zinc-300 font-mono"
+                    >
+                      {val?.toString() || "NULL"}
                     </td>
                   ))}
                 </tr>

@@ -108,7 +108,10 @@ export default function Home() {
                       key={i}
                       className="p-6 rounded-2xl bg-zinc-900/30 border border-zinc-900 space-y-4"
                     >
-                      <Icon className="text-zinc-500 " icon={feature.icon} />
+                      <Icon
+                        className="text-zinc-500 text-3xl"
+                        icon={feature.icon}
+                      />
                       <h3 className="font-semibold text-zinc-100">
                         {feature.title}
                       </h3>

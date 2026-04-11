@@ -21,10 +21,10 @@ export default function QueryInterface({ onQuery, isLoading, steps }) {
   };
 
   const stepItems = [
-    { id: "selector", label: "Schema Mapping", icon: Table },
-    { id: "generator", label: "SQL Synthesis", icon: Code },
-    { id: "executor", label: "Data Retrieval", icon: Database },
-    { id: "insights", label: "AI Analysis", icon: Lightbulb },
+    { id: "selector", label: "Table Selection", icon: Table },
+    { id: "generator", label: "SQL Generation", icon: Code },
+    { id: "executor", label: "Execution", icon: Database },
+    { id: "insights", label: "Insight Generation", icon: Lightbulb },
   ];
 
   return (
@@ -38,8 +38,8 @@ export default function QueryInterface({ onQuery, isLoading, steps }) {
           type="text"
           value={input}
           onChange={(e) => setInput(e.target.value)}
-          placeholder="e.g., 'Show me revenue trends for platinum customers in the North'"
-          className="w-full bg-zinc-900/50 border border-zinc-800 text-zinc-100 pl-12 pr-32 py-4 rounded-2xl focus:outline-none focus:ring-2 focus:ring-zinc-700 transition-all placeholder:text-zinc-600 shadow-2xl"
+          placeholder="Ask a question about your data (e.g., 'What are the top customers ?')"
+          className="w-full bg-zinc-900/50 border border-zinc-800 text-zinc-100 pl-12 pr-12 py-4 rounded-2xl focus:outline-none focus:ring-2 focus:ring-zinc-700 transition-all placeholder:text-zinc-600"
           disabled={isLoading}
         />
         <button
@@ -66,7 +66,7 @@ export default function QueryInterface({ onQuery, isLoading, steps }) {
               className={`flex items-center gap-3 p-3 rounded-xl border transition-all duration-500 ${
                 isActive
                   ? "bg-zinc-100/10 border-zinc-500 text-zinc-100 shadow-[0_0_15px_rgba(255,255,255,0.05)]"
-                  : "bg-zinc-900/30 border-zinc-800 text-zinc-600 opacity-50"
+                  : "bg-zinc-900/30 border-zinc-800 text-zinc-600 opacity-80"
               }`}
             >
               <step.icon
@@ -78,9 +78,9 @@ export default function QueryInterface({ onQuery, isLoading, steps }) {
 
               {isActive && isLoading && (
                 <motion.div
-                  animate={{ scale: [1, 1.2, 1], opacity: [0.5, 1, 0.5] }}
-                  transition={{ repeat: Infinity, duration: 2 }}
-                  className="ml-auto w-1.5 h-1.5 rounded-full bg-emerald-500 shadow-[0_0_8px_rgba(16,185,129,0.5)]"
+                  animate={{ opacity: [0.4, 1, 0.4] }}
+                  transition={{ repeat: Infinity, duration: 1.5 }}
+                  className="ml-auto w-1.5 h-1.5 rounded-full bg-zinc-100"
                 />
               )}
             </div>
@@ -91,7 +91,7 @@ export default function QueryInterface({ onQuery, isLoading, steps }) {
       {/* Suggested Queries / Tips */}
       {!isLoading && !steps.insights && (
         <div className="flex flex-wrap gap-2 justify-center pt-2">
-          <p className="text-[10px] text-zinc-600 uppercase font-bold tracking-widest w-full text-center mb-1">
+          <p className="text-[10px] text-zinc-600 uppercase font-bold tracking-widest w-full text-center m-3">
             Suggested Inquiries
           </p>
           {[
