@@ -1,7 +1,7 @@
 import React, { useState } from "react";
-import { Zap, Github } from "lucide-react";
-import QueryInterface from "./components/QueryInterface";
-import DataDisplay from "./components/DataDisplay";
+// import { Zap, Github } from "lucide-react";
+import QueryInterface from "./Components/QueryInterface";
+import DataDisplay from "./Components/DataDisplay";
 
 export default function App() {
   const [isLoading, setIsLoading] = useState(false);
@@ -57,12 +57,12 @@ export default function App() {
         <div className="max-w-7xl mx-auto px-6 h-16 flex items-center justify-between">
           <div className="flex items-center gap-3">
             <div className="w-8 h-8 bg-zinc-100 rounded-lg flex items-center justify-center">
-              <Zap className="w-5 h-5 text-zinc-950" />
+              {/* <Zap className="w-5 h-5 text-zinc-950" /> */}
             </div>
             <span className="font-bold text-xl tracking-tight">TALKTODATA</span>
           </div>
           <div className="flex items-center gap-4">
-            <Github className="w-5 h-5 text-zinc-400" />
+            {/* <Github className="w-5 h-5 text-zinc-400" /> */}
             <div className="flex items-center gap-2 px-3 py-1.5 bg-zinc-900 rounded-full border border-zinc-800">
               <div className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
               <span className="text-[10px] font-bold text-zinc-400 uppercase tracking-wider">
