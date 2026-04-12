@@ -149,7 +149,7 @@ North Retired Ratio        | COUNT(*) WHERE region='North' AND job_type='Retired
 class AgentManager:
     def __init__(self):
         self.client = Groq(api_key=os.getenv("GROQ_API_KEY"))
-        self.model  = "llama-3.3-70b-versatile"
+        self.model  = "llama-3.1-8b-instant"
 
     # ──────────────────────────────────────────────────────────────────────────
     # Agent 1 — Table Selector
