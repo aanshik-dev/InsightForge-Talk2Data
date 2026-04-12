@@ -1,4 +1,9 @@
+"""
+main.py — Talk-to-Data System
+"""
+
 import os
+import uuid
 import sqlite3
 import pandas as pd
 from fastapi import FastAPI, HTTPException
@@ -18,23 +23,21 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-# Shared in-memory database
-conn = sqlite3.connect(":memory:", check_same_thread=False)
+conn          = sqlite3.connect(":memory:", check_same_thread=False)
 agent_manager = AgentManager()
+session_store: dict[str, list[dict]] = {}
+_MAX_HISTORY_TURNS = 10
 
 
 def init_database() -> str:
     """
-    Loads all CSVs from the Database/ folder into the shared in-memory SQLite
-    connection, then returns the canonical schema string sourced directly from
-    agents.py (SCHEMA_RULES + METRIC_DEFINITIONS).
-
-    The old approach built a schema string from PRAGMA table_info, which gave
-    agents only raw column types and missed all business logic, enum values,
-    join rules, and injected patterns defined in agents.py. Using the constants
-    from agents.py ensures every agent receives exactly the same schema context.
+    Loads all CSVs from Backend/Database/ into the shared in-memory SQLite
+    connection. Uses __file__ so the path works regardless of where uvicorn
+    is launched from. Returns the canonical schema string from agents.py.
     """
-    dataset_path = os.path.join(os.getcwd(), "Database")
+    app_dir      = os.path.dirname(os.path.abspath(__file__))   # .../Backend/app/
+    backend_dir  = os.path.dirname(app_dir)                     # .../Backend/
+    dataset_path = os.path.join(backend_dir, "Database")
 
     print(f"🔍 Searching for CSVs in: {dataset_path}")
 
@@ -42,7 +45,6 @@ def init_database() -> str:
         print(f"❌ ERROR: Dataset path not found at {dataset_path}")
         return SCHEMA_RULES + "\n" + METRIC_DEFINITIONS
 
-    # Load every CSV into SQLite — table name = filename (lowercase, no extension)
     for file in sorted(os.listdir(dataset_path)):
         if file.endswith(".csv"):
             table_name = os.path.splitext(file)[0].lower()
@@ -51,46 +53,112 @@ def init_database() -> str:
             df.to_sql(table_name, conn, if_exists="replace", index=False)
             print(f"  ✅ Loaded {file} → table '{table_name}' ({len(df):,} rows)")
 
-    # Confirm which tables are now in SQLite (for the startup log only)
     cursor = conn.cursor()
     cursor.execute("SELECT name FROM sqlite_master WHERE type='table' ORDER BY name;")
     loaded = [row[0] for row in cursor.fetchall()]
     print(f"  📋 Tables in SQLite: {loaded}")
 
-    # Return the single source-of-truth schema used by all agents
     return SCHEMA_RULES + "\n" + METRIC_DEFINITIONS
 
 
-# Single source-of-truth schema — imported from agents.py, not rebuilt here
 GLOBAL_SCHEMA = init_database()
 
 
+# ---------------------------------------------------------------------------
+# Session helpers
+# ---------------------------------------------------------------------------
+def get_history(session_id: str) -> list[dict]:
+    if session_id not in session_store:
+        session_store[session_id] = []
+    history  = session_store[session_id]
+    max_msgs = _MAX_HISTORY_TURNS * 2
+    return history[-max_msgs:] if len(history) > max_msgs else history
+
+
+def append_turn(session_id: str, user_query: str, assistant_summary: str):
+    if session_id not in session_store:
+        session_store[session_id] = []
+    session_store[session_id].append({"role": "user",      "content": user_query})
+    session_store[session_id].append({"role": "assistant", "content": assistant_summary})
+
+
+def build_assistant_summary(sql: str, insights: dict) -> str:
+    bullets = "\n".join(f"- {i}" for i in insights.get("insights", []))
+    return (
+        f"SQL executed:\n```sql\n{sql}\n```\n\n"
+        f"Result summary: {insights.get('summary', '')}\n"
+        f"Key insights:\n{bullets}"
+    )
+
+
+# ---------------------------------------------------------------------------
+# Models
+# ---------------------------------------------------------------------------
 class QueryRequest(BaseModel):
     query: str
+    session_id: str | None = None
 
 
+# ---------------------------------------------------------------------------
+# Routes
+# ---------------------------------------------------------------------------
 @app.post("/api/analyze")
 async def analyze(request: QueryRequest):
     try:
-        # Agent 1 — Table Selector: identify relevant tables for this query
+        session_id = request.session_id or str(uuid.uuid4())
+        history    = get_history(session_id)
+
+        print(f"[analyze] session={session_id}  turn={len(history)//2 + 1}")
+
+        # Agent 1 — Table Selector
         relevant_tables = agent_manager.select_tables(request.query, GLOBAL_SCHEMA)
 
-        # Agent 2 — SQL Generator: produce a valid SQLite query
-        sql_query = agent_manager.generate_sql(request.query, GLOBAL_SCHEMA, relevant_tables)
+        # Agent 2 — SQL Generator (history-aware)
+        sql_query = agent_manager.generate_sql(
+            request.query, GLOBAL_SCHEMA, relevant_tables,
+            conversation_history=history,
+        )
 
-        # Agent 3 — Execution Engine: run the query against the in-memory DB
+        # Agent 3 — Execution Engine
         data, columns = agent_manager.execute_sql(sql_query, conn)
 
-        # Agent 4 — Insight Generator: turn raw rows into structured insights
-        insights = agent_manager.generate_insights(request.query, data)
+        # Agent 4 — Insight Generator (history-aware)
+        insights = agent_manager.generate_insights(
+            request.query, data,
+            conversation_history=history,
+        )
+
+        # Persist this turn into session memory
+        append_turn(session_id, request.query,
+                    build_assistant_summary(sql_query, insights))
 
         return {
+            "session_id"     : session_id,
             "data"           : data,
             "columns"        : columns,
             "sql"            : sql_query,
             "relevant_tables": relevant_tables,
             "insights"       : insights,
+            "turn"           : len(session_store[session_id]) // 2,
         }
+
     except Exception as e:
-        print(f"Error: {e}")
+        print(f"[analyze] Error: {e}")
         raise HTTPException(status_code=400, detail=str(e))
+
+
+@app.get("/api/session/{session_id}")
+async def get_session(session_id: str):
+    if session_id not in session_store:
+        raise HTTPException(status_code=404, detail="Session not found")
+    return {
+        "session_id": session_id,
+        "turns"     : len(session_store[session_id]) // 2,
+        "history"   : session_store[session_id],
+    }
+
+
+@app.delete("/api/session/{session_id}")
+async def clear_session(session_id: str):
+    session_store.pop(session_id, None)
+    return {"cleared": session_id}

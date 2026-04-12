@@ -1,5 +1,5 @@
 """
-agents.py — Talk-to-Data System (Antigravity)
+agents.py — Talk-to-Data System
 LLM backend : Groq free tier  →  https://console.groq.com/
 Model       : llama-3.3-70b-versatile
 
@@ -23,100 +23,24 @@ from groq import Groq
 
 
 # ─────────────────────────────────────────────────────────────────────────────
-# SCHEMA RULES
-# Single source of truth — injected into every agent prompt that touches SQL.
-# Reflects the exact columns, formats, enums, and constraints of the dataset.
+# Load schema.md — single source of truth for all agent prompts
+# File lives at:  Backend/Database/schema.md
 # ─────────────────────────────────────────────────────────────────────────────
-SCHEMA_RULES = """
-=== DATABASE SCHEMA ===
+def _load_schema_md() -> str:
+    app_dir      = os.path.dirname(os.path.abspath(__file__))   # .../Backend/app/
+    backend_dir  = os.path.dirname(app_dir)                     # .../Backend/
+    schema_path  = os.path.join(backend_dir, "Database", "schema.md")
+    if not os.path.exists(schema_path):
+        raise FileNotFoundError(
+            f"schema.md not found at: {schema_path}\n"
+            "Place schema.md inside Backend/Database/"
+        )
+    with open(schema_path, "r", encoding="utf-8") as f:
+        content = f.read()
+    print(f"[agents] Loaded schema.md from: {schema_path}")
+    return content
 
-Tables and columns (exact names — use these verbatim in SQL):
-
-1. customers        (customer_id, name, age, job_type, region, segment, is_active)
-2. accounts         (account_id, customer_id, type, balance, open_date, status)
-3. transactions     (transaction_id, account_id, date, datetime, amount, category, merchant)
-4. support_tickets  (ticket_id, customer_id, account_id, issue_type, sentiment, resolution_time)
-5. data_dictionary  (metric_name, table, formula_definition, description, notes)
-
-=== RELATIONSHIPS ===
-
-- accounts.customer_id        → customers.customer_id
-- transactions.account_id     → accounts.account_id
-- support_tickets.customer_id → customers.customer_id
-- support_tickets.account_id  → accounts.account_id   ← NULLABLE (431 of 2000 tickets = NULL)
-
-=== EXACT ENUM VALUES ===
-
-customers.job_type   : 'Blue-collar', 'Healthcare', 'Retired', 'Student', 'Tech'
-customers.region     : 'North', 'South', 'East', 'West'
-customers.segment    : 'Platinum', 'Gold', 'Silver'
-accounts.type        : 'Savings', 'Checking', 'Credit Card'
-accounts.status      : 'Active', 'Frozen', 'Under Review'
-transactions.category: 'Salary', 'Groceries', 'Travel', 'Rent', 'Entertainment', 'Utilities'
-support_tickets.issue_type: 'Card Renewal', 'Failed Transaction', 'Fee Dispute', 'Login Error'
-support_tickets.sentiment : 'Positive', 'Neutral', 'Negative'
-
-=== ID FORMATS ===
-
-customer_id    : C0001 – C5000
-account_id     : A0001 – A6000
-transaction_id : T00001 – T15000
-ticket_id      : TK0001 – TK2000
-
-=== COLUMN DETAILS ===
-
-transactions.date      : 'YYYY-MM-DD'       — use for date-range filters
-transactions.datetime  : 'YYYY-MM-DD HH:MM' — use for time-of-day filters
-accounts.open_date     : 'YYYY-MM-DD'
-accounts.balance       : float, range 2310.70 – 4998434.69 (INR, current running balance)
-transactions.amount    : float, always positive, range 10.27 – 24800.21 (INR)
-support_tickets.resolution_time : integer (HOURS), range 1 – 120
-
-=== BUSINESS LOGIC ===
-
-Income vs expenditure:
-  - category = 'Salary'                                               → income / credit
-  - category IN ('Rent','Groceries','Travel','Entertainment','Utilities') → expenditure / debit
-  - amount is ALWAYS positive — direction is determined by category, never by sign
-
-Revenue metric     : SUM(amount) WHERE category = 'Salary'
-Total Spend metric : SUM(amount) WHERE category != 'Salary'
-
-Segment rules (pre-assigned — do NOT derive from other columns):
-  - Platinum → avg age >= 45, predominantly Tech or Healthcare
-  - Gold     → mid-tier
-  - Silver   → entry-tier
-
-Risky accounts: status IN ('Frozen', 'Under Review') — approx 5% of all accounts
-Negative sentiment tickets are ALWAYS linked to customers with Frozen/Under Review accounts.
-
-=== INJECTED PATTERNS (for anomaly / trend testing) ===
-
-1. Anomalous transactions (15 rows):
-   category = 'Entertainment' AND amount > 8000 AND strftime('%H', datetime) = '03'
-   These are real rows — include in aggregations unless user asks to exclude them.
-
-2. December seasonal uplift:
-   Travel and Groceries amounts in December are approx 30% higher than other months.
-   Flag this whenever results include December figures for these categories.
-
-3. Tech/West salary drop:
-   Salary transaction frequency for job_type='Tech' AND region='West' is reduced
-   approx 15% in the last 2 months. Flag when reporting Tech/West income trends.
-
-4. North/Retired demographic bias:
-   North region has approx 10% more Retired customers than other regions.
-   Flag when comparing demographics across regions.
-
-=== SQLITE-SPECIFIC RULES ===
-
-- Use strftime('%Y-%m', date)                  for year-month grouping
-- Use strftime('%m',   date)                   for month-number filtering
-- Use strftime('%H',   datetime)               for hour extraction (returns '03', '17' etc.)
-- Use CAST(strftime('%H', datetime) AS INTEGER) when comparing hour as a number
-- Do NOT use MONTH(), YEAR(), HOUR(), DATEADD() — these are not SQLite functions
-- Do NOT use window functions (OVER, PARTITION BY) — not supported in basic SQLite
-"""
+SCHEMA_MD = _load_schema_md()
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -145,6 +69,9 @@ North Retired Ratio        | COUNT(*) WHERE region='North' AND job_type='Retired
                            |   divided by COUNT(*) WHERE region='North'
 """
 
+# Keep these exports so main.py import doesn't break
+SCHEMA_RULES = SCHEMA_MD
+
 
 class AgentManager:
     def __init__(self):
@@ -155,16 +82,11 @@ class AgentManager:
     # Agent 1 — Table Selector
     # ──────────────────────────────────────────────────────────────────────────
     def select_tables(self, user_query: str, schema: str) -> str:
-        """
-        Returns a comma-separated list of tables needed to answer the query.
-        Injects SCHEMA_RULES so the model understands the two-hop join path and
-        nullable FK constraints before deciding which tables to include.
-        """
         prompt = f"""
 You are a database domain expert for a retail-banking analytics system.
 Your ONLY job is to return the table names needed to answer the question.
 
-{SCHEMA_RULES}
+{SCHEMA_MD}
 
 Live schema context (column types from the database):
 {schema}
@@ -197,22 +119,22 @@ No explanation. No punctuation other than commas.
             return ""
 
     # ──────────────────────────────────────────────────────────────────────────
-    # Agent 2 — SQL Generator
+    # Agent 2 — SQL Generator  (history-aware)
     # ──────────────────────────────────────────────────────────────────────────
-    def generate_sql(self, user_query: str, schema: str, relevant_tables: str) -> str:
-        """
-        Generates a valid SQLite query using:
-        - SCHEMA_RULES       : exact columns, enums, formats, SQLite date functions
-        - METRIC_DEFINITIONS : canonical formulas to prevent hallucinated logic
-        - Four few-shot examples covering the most error-prone join patterns
-        """
-        prompt = f"""
+    def generate_sql(
+        self,
+        user_query: str,
+        schema: str,
+        relevant_tables: str,
+        conversation_history: list[dict] | None = None,
+    ) -> str:
+        system_prompt = f"""
 You are a SQL expert for a retail-banking SQLite database.
 Generate ONE raw SQLite SELECT query. No markdown fences. No explanation. No comments.
 
 Relevant tables for this query: {relevant_tables}
 
-{SCHEMA_RULES}
+{SCHEMA_MD}
 
 {METRIC_DEFINITIONS}
 
@@ -240,6 +162,8 @@ Query-writing rules:
 10. When filtering by hour: strftime('%H', datetime) = '03'  (zero-padded string)
 11. When filtering by month: strftime('%m', date) = '12'
 12. resolution_time is in HOURS — always alias it to show units (e.g. avg_resolution_hours).
+13. If the question references a previous query (e.g. "same but for X", "now filter that",
+    "compare with last result"), use the conversation history to resolve what was asked before.
 
 === FEW-SHOT EXAMPLES ===
 
@@ -304,9 +228,15 @@ Now generate SQL for:
 {user_query}
         """.strip()
 
+        # Build messages: system → past conversation → current query
+        messages = [{"role": "system", "content": system_prompt}]
+        if conversation_history:
+            messages.extend(conversation_history)
+        messages.append({"role": "user", "content": user_query})
+
         response = self.client.chat.completions.create(
             model=self.model,
-            messages=[{"role": "user", "content": prompt}],
+            messages=messages,
             temperature=0,
         )
         sql = response.choices[0].message.content.strip()
@@ -320,10 +250,6 @@ Now generate SQL for:
     def execute_sql(
         self, sql: str, conn: sqlite3.Connection
     ) -> tuple[list[dict], list[str]]:
-        """
-        Executes the SQL against the shared in-memory SQLite connection.
-        Returns (rows as list of dicts, column names).
-        """
         try:
             conn.row_factory = sqlite3.Row
             cursor = conn.cursor()
@@ -338,22 +264,18 @@ Now generate SQL for:
             ) from exc
 
     # ──────────────────────────────────────────────────────────────────────────
-    # Agent 4 — Insight Generator
+    # Agent 4 — Insight Generator  (history-aware)
     # ──────────────────────────────────────────────────────────────────────────
-    def generate_insights(self, query: str, data: list[dict[str, Any]]) -> dict:
-        """
-        Converts raw query results into a structured insight object.
-
-        - Passes total row count so the model knows if preview is truncated.
-        - Injects METRIC_DEFINITIONS so summaries use correct business terms.
-        - Injects dataset-specific caveats so the model flags them when relevant.
-        - Explicit chart-selection rules reduce defaulting to 'bar' for everything.
-        - Returns confidence + caveats fields for frontend trust indicators.
-        """
+    def generate_insights(
+        self,
+        query: str,
+        data: list[dict[str, Any]],
+        conversation_history: list[dict] | None = None,
+    ) -> dict:
         total_rows   = len(data)
         preview_rows = data[:20]
 
-        prompt = f"""
+        data_prompt = f"""
 You are a data analyst presenting banking insights to a non-technical manager.
 Use plain English. Be specific. Lead with the direct answer. Avoid jargon.
 
@@ -382,6 +304,8 @@ Dataset caveats — check each one and add to 'caveats' ONLY if it applies to th
    Include if sentiment data appears in results.
 7. BALANCE TYPE: accounts.balance is a running net balance in INR, not a deposit total.
    Include if balance figures appear in results.
+8. If conversation history is provided, reference prior results where relevant
+   (e.g. comparisons, trends across queries, changes since last result).
 
 Chart-selection rules:
 - "bar"  → comparing discrete categories, regions, segments, or issue types
@@ -404,10 +328,22 @@ Return valid JSON ONLY. No text outside the JSON block:
 }}
         """.strip()
 
+        system_prompt = """
+You are a senior data analyst. Analyze the data and return structured JSON insights.
+If conversation history is provided, reference prior results where relevant
+(e.g. comparisons, trends across queries).
+Always return valid JSON only.
+        """.strip()
+
+        messages = [{"role": "system", "content": system_prompt}]
+        if conversation_history:
+            messages.extend(conversation_history)
+        messages.append({"role": "user", "content": data_prompt})
+
         try:
             response = self.client.chat.completions.create(
                 model=self.model,
-                messages=[{"role": "user", "content": prompt}],
+                messages=messages,
                 response_format={"type": "json_object"},
                 temperature=0.1,
             )
