@@ -86,7 +86,13 @@ export default function Chat() {
   const [isLoading, setIsLoading] = useState(false);
   const bottomRef = useRef(null);
 
-  const { sessionId, appendHistory } = useSession();
+  const {
+    sessionInfo,
+    useCustomSource,
+    setUseCustomSource,
+    activeSessionId,
+    appendHistory,
+  } = useSession();
 
   // Build conversation history from messages for API
   const getHistory = () =>
@@ -102,6 +108,22 @@ export default function Chat() {
     bottomRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [messages, isLoading]);
 
+  // When the source changes mid-chat, insert a system-style notice
+  const prevSourceRef = useRef(activeSessionId);
+  useEffect(() => {
+    if (prevSourceRef.current !== activeSessionId) {
+      prevSourceRef.current = activeSessionId;
+      const label =
+        useCustomSource && sessionInfo
+          ? `Switched to uploaded file: ${sessionInfo.tableName}`
+          : "Switched back to the default database (4 tables).";
+      setMessages((prev) => [
+        ...prev,
+        { role: "assistant", content: `ℹ️ ${label}` },
+      ]);
+    }
+  }, [activeSessionId, useCustomSource, sessionInfo]);
+
   const send = async () => {
     const query = input.trim();
     if (!query || isLoading) return;
@@ -111,7 +133,7 @@ export default function Chat() {
     setIsLoading(true);
 
     try {
-      const data = await api.analyze(query, sessionId, getHistory());
+      const data = await api.analyze(query, activeSessionId, getHistory());
       const botMsg = {
         role: "assistant",
         content: data.insights?.summary || "Done.",
@@ -149,13 +171,15 @@ export default function Chat() {
         content: "Chat cleared. What would you like to know?",
       },
     ]);
-    api.clearHistory(sessionId).catch(() => {});
+    api.clearHistory(activeSessionId).catch(() => {});
   };
+
+  const hasCustomFile = sessionInfo !== null;
 
   return (
     <div className="flex flex-col flex-1 h-[calc(100vh-0px)]">
       {/* Header */}
-      <div className="flex items-center justify-between px-6 py-4 border-b border-white/5 bg-[#08021a]/60 backdrop-blur-xl">
+      <div className="flex items-center justify-between px-6 py-4 border-b border-white/5 bg-[#08021a]/60 backdrop-blur-xl gap-4 flex-wrap">
         <div className="flex items-center gap-3">
           <div className="w-8 h-8 rounded-xl bg-gradient-to-br from-violet-500 to-fuchsia-600 flex items-center justify-center">
             <Icon
@@ -171,6 +195,47 @@ export default function Chat() {
             </p>
           </div>
         </div>
+
+        {/* ── Data Source Selector (only when a CSV is uploaded) ── */}
+        {hasCustomFile && (
+          <div className="flex items-center gap-2 px-3 py-1.5 rounded-xl border border-white/8 bg-white/3">
+            <Icon
+              icon="solar:database-bold-duotone"
+              className="text-zinc-600"
+              width={13}
+            />
+            <span className="text-[10px] text-zinc-600 font-medium">
+              Source:
+            </span>
+
+            {/* Default DB */}
+            <button
+              onClick={() => setUseCustomSource(false)}
+              className={`flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-bold transition-all ${
+                !useCustomSource
+                  ? "bg-violet-600 text-white shadow shadow-violet-500/30"
+                  : "bg-white/5 text-zinc-400 hover:text-zinc-200 hover:bg-white/10"
+              }`}
+            >
+              <Icon icon="solar:server-bold-duotone" width={11} />
+              Database
+            </button>
+
+            {/* Custom CSV */}
+            <button
+              onClick={() => setUseCustomSource(true)}
+              className={`flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-bold transition-all ${
+                useCustomSource
+                  ? "bg-emerald-600 text-white shadow shadow-emerald-500/30"
+                  : "bg-white/5 text-zinc-400 hover:text-zinc-200 hover:bg-white/10"
+              }`}
+            >
+              <Icon icon="solar:file-text-bold-duotone" width={11} />
+              {sessionInfo?.tableName ?? "CSV"}
+            </button>
+          </div>
+        )}
+
         <button
           onClick={clearChat}
           className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white/5 hover:bg-white/10 text-zinc-500 hover:text-zinc-200 text-xs font-medium transition-colors"
@@ -239,6 +304,20 @@ export default function Chat() {
         </div>
         <p className="text-center text-[10px] text-zinc-700 mt-2">
           Enter to send · Shift+Enter for newline
+          {hasCustomFile && (
+            <span className="ml-2 text-zinc-700">
+              · Querying:{" "}
+              <span
+                className={
+                  useCustomSource ? "text-emerald-600" : "text-violet-600"
+                }
+              >
+                {useCustomSource
+                  ? (sessionInfo?.tableName ?? "uploaded file")
+                  : "default database"}
+              </span>
+            </span>
+          )}
         </p>
       </div>
     </div>

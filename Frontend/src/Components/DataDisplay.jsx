@@ -1,286 +1,350 @@
-import React from "react";
+// src/components/DataDisplay.jsx
+import React, { useState } from "react";
 import {
-  BarChart,
-  Bar,
-  XAxis,
-  YAxis,
-  CartesianGrid,
-  Tooltip,
-  ResponsiveContainer,
-  LineChart,
-  Line,
-  PieChart,
-  Pie,
-  Cell,
+  BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer,
+  LineChart, Line, PieChart, Pie, Cell, Legend,
 } from "recharts";
-import { motion } from "framer-motion";
-import { Terminal, Info, AlertCircle, Lightbulb, Table } from "lucide-react";
+import { motion, AnimatePresence } from "framer-motion";
+import { Icon } from "@iconify/react";
 
-const COLORS = ["#f4f4f5", "#a1a1aa", "#71717a", "#52525b", "#3f3f46"];
+const PALETTE = ["#a855f7", "#ec4899", "#06b6d4", "#10b981", "#f59e0b", "#f43f5e"];
 
-export default function DataDisplay({ data, sql, insights, error }) {
-  if (error) {
-    return (
-      <div className="bg-red-900/20 border border-red-900/50 p-6 rounded-2xl flex items-start gap-4">
-        <AlertCircle className="w-6 h-6 text-red-500 shrink-0" />
-        <div>
-          <h3 className="text-red-500 font-semibold mb-1">Query Error</h3>
-          <p className="text-red-200/70 text-sm">{error}</p>
+const CustomTooltip = ({ active, payload, label }) => {
+  if (!active || !payload?.length) return null;
+  return (
+    <div className="bg-[#14082a] border border-violet-500/30 rounded-xl p-3 shadow-xl">
+      <p className="text-zinc-400 text-xs mb-1">{label}</p>
+      {payload.map((p, i) => (
+        <p key={i} className="text-white font-bold text-sm">
+          {typeof p.value === "number" ? p.value.toLocaleString() : p.value}
+        </p>
+      ))}
+    </div>
+  );
+};
+
+function SQLDropdown({ sql }) {
+  const [open, setOpen] = useState(false);
+  const [copied, setCopied] = useState(false);
+
+  const copy = () => {
+    navigator.clipboard.writeText(sql);
+    setCopied(true);
+    setTimeout(() => setCopied(false), 2000);
+  };
+
+  if (!sql) return null;
+
+  return (
+    <div className="border border-white/5 rounded-2xl overflow-hidden">
+      <button
+        onClick={() => setOpen((v) => !v)}
+        className="w-full flex items-center justify-between px-5 py-3 bg-white/3 hover:bg-white/5 transition-colors text-left"
+      >
+        <div className="flex items-center gap-2">
+          <Icon icon="solar:code-square-bold-duotone" className="text-violet-400" width={16} />
+          <span className="text-xs font-bold text-zinc-400 uppercase tracking-widest">
+            View Generated SQL
+          </span>
         </div>
-      </div>
-    );
-  }
+        <Icon
+          icon={open ? "solar:alt-arrow-up-bold" : "solar:alt-arrow-down-bold"}
+          className="text-zinc-600"
+          width={14}
+        />
+      </button>
+      <AnimatePresence>
+        {open && (
+          <motion.div
+            initial={{ height: 0, opacity: 0 }}
+            animate={{ height: "auto", opacity: 1 }}
+            exit={{ height: 0, opacity: 0 }}
+            transition={{ duration: 0.2 }}
+            className="overflow-hidden"
+          >
+            <div className="relative bg-[#0d0520] border-t border-white/5 p-5">
+              <button
+                onClick={copy}
+                className="absolute top-3 right-3 px-2 py-1 rounded-lg bg-violet-500/20 text-violet-300 text-xs font-bold hover:bg-violet-500/30 transition-colors flex items-center gap-1"
+              >
+                <Icon icon={copied ? "solar:check-circle-bold" : "solar:copy-bold"} width={12} />
+                {copied ? "Copied!" : "Copy"}
+              </button>
+              <pre className="text-violet-300 text-xs font-mono whitespace-pre-wrap leading-relaxed pr-16">
+                {sql}
+              </pre>
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+    </div>
+  );
+}
 
-  const renderChart = () => {
-    // Enhanced check to prevent empty graphs
-    if (
-      insights.chartType === "none" ||
-      !insights.chartConfig ||
-      data.length === 0
-    )
-      return null;
+function Chart({ data, chartType, chartConfig }) {
+  if (!chartType || chartType === "none" || !chartConfig || !data?.length) return null;
 
-    const { xAxis, yAxis } = insights.chartConfig;
+  const { xAxis, yAxis } = chartConfig;
 
-    // Final safety check: ensure the keys actually exist in the first row of data
-    if (!data[0].hasOwnProperty(xAxis) || !data[0].hasOwnProperty(yAxis)) {
-      return (
-        <div className="mt-8 p-6 bg-zinc-900/30 rounded-2xl border border-zinc-800 text-center">
-          <p className="text-zinc-500 text-sm italic">
-            Data available, but schema mismatch for charting.
-          </p>
-        </div>
-      );
-    }
+  // Validate that the columns actually exist in the data
+  if (!data[0]?.hasOwnProperty(xAxis) || !data[0]?.hasOwnProperty(yAxis)) return null;
 
-    return (
-      <div className="h-80 w-full mt-8 bg-zinc-900/30 rounded-2xl p-6 border border-zinc-800">
+  // Limit pie to 8 slices max
+  const chartData = chartType === "pie" ? data.slice(0, 8) : data.slice(0, 50);
+
+  return (
+    <div className="bg-[#0a0419]/80 border border-white/5 rounded-2xl p-6 mt-2">
+      <p className="text-xs font-bold text-zinc-500 uppercase tracking-widest mb-6">
+        {chartType === "bar" ? "Bar Chart" : chartType === "line" ? "Trend Chart" : "Distribution"}
+        {" · "}{yAxis} by {xAxis}
+      </p>
+      <div className="h-72 w-full">
         <ResponsiveContainer width="100%" height="100%">
-          {insights.chartType === "bar" ? (
-            <BarChart data={data}>
-              <CartesianGrid
-                strokeDasharray="3 3"
-                stroke="#27272a"
-                vertical={false}
-              />
+          {chartType === "bar" ? (
+            <BarChart data={chartData} margin={{ top: 4, right: 8, left: 0, bottom: 32 }}>
+              <CartesianGrid strokeDasharray="3 3" stroke="#ffffff08" vertical={false} />
               <XAxis
                 dataKey={xAxis}
-                stroke="#71717a"
-                fontSize={12}
+                stroke="#52525b"
+                fontSize={11}
                 tickLine={false}
                 axisLine={false}
-                dy={10} // Add some padding
+                tick={{ fill: "#71717a" }}
+                angle={-30}
+                textAnchor="end"
+                interval={0}
+                height={50}
               />
               <YAxis
-                stroke="#71717a"
-                fontSize={12}
+                stroke="#52525b"
+                fontSize={11}
                 tickLine={false}
                 axisLine={false}
-                tickFormatter={(value) =>
-                  value >= 1000 ? `${(value / 1000).toFixed(1)}k` : value
+                tick={{ fill: "#71717a" }}
+                tickFormatter={(v) =>
+                  typeof v === "number" && v >= 1000
+                    ? `${(v / 1000).toFixed(0)}k`
+                    : v
                 }
               />
-              <Tooltip
-                // FIX 1: Change the cursor background to a dark zinc so it doesn't mix with white bars
-                cursor={{ fill: "#27272a", opacity: 0.4 }}
-                contentStyle={{
-                  backgroundColor: "#18181b",
-                  border: "1px solid #3f3f46",
-                  borderRadius: "12px",
-                  boxShadow: "0 10px 15px -3px rgba(0, 0, 0, 0.5)",
-                }}
-                itemStyle={{ color: "#f4f4f5" }}
-              />
-              <Bar
-                dataKey={yAxis}
-                fill="#f4f4f5"
-                radius={[4, 4, 0, 0]}
-                // FIX 2: Prevents single-value queries from becoming a giant white block
-                maxBarSize={60}
-              />
+              <Tooltip content={<CustomTooltip />} cursor={{ fill: "rgba(168,85,247,0.08)" }} />
+              <Bar dataKey={yAxis} radius={[6, 6, 0, 0]}>
+                {chartData.map((_, i) => (
+                  <Cell key={i} fill={PALETTE[i % PALETTE.length]} fillOpacity={0.85} />
+                ))}
+              </Bar>
             </BarChart>
-          ) : insights.chartType === "line" ? (
-            <LineChart data={data}>
-              <CartesianGrid
-                strokeDasharray="3 3"
-                stroke="#27272a"
-                vertical={false}
-              />
+          ) : chartType === "line" ? (
+            <LineChart data={chartData} margin={{ top: 4, right: 8, left: 0, bottom: 32 }}>
+              <CartesianGrid strokeDasharray="3 3" stroke="#ffffff08" vertical={false} />
               <XAxis
                 dataKey={xAxis}
-                stroke="#71717a"
-                fontSize={12}
+                stroke="#52525b"
+                fontSize={11}
                 tickLine={false}
                 axisLine={false}
-                dy={10}
+                tick={{ fill: "#71717a" }}
+                angle={-30}
+                textAnchor="end"
+                height={50}
               />
               <YAxis
-                stroke="#71717a"
-                fontSize={12}
+                stroke="#52525b"
+                fontSize={11}
                 tickLine={false}
                 axisLine={false}
+                tick={{ fill: "#71717a" }}
               />
-              <Tooltip
-                cursor={{ stroke: "#3f3f46", strokeWidth: 2 }}
-                contentStyle={{
-                  backgroundColor: "#18181b",
-                  border: "1px solid #3f3f46",
-                  borderRadius: "12px",
-                }}
-                itemStyle={{ color: "#f4f4f5" }}
-              />
+              <Tooltip content={<CustomTooltip />} />
               <Line
                 type="monotone"
                 dataKey={yAxis}
-                stroke="#f4f4f5"
-                strokeWidth={3}
-                dot={{
-                  fill: "#f4f4f5",
-                  r: 4,
-                  strokeWidth: 2,
-                  stroke: "#18181b",
-                }}
-                activeDot={{ r: 6, strokeWidth: 0 }}
+                stroke="#a855f7"
+                strokeWidth={2.5}
+                dot={{ fill: "#a855f7", r: 3, strokeWidth: 0 }}
+                activeDot={{ r: 5, fill: "#d946ef" }}
               />
             </LineChart>
           ) : (
             <PieChart>
               <Pie
-                data={data}
+                data={chartData}
                 dataKey={yAxis}
                 nameKey={xAxis}
                 cx="50%"
                 cy="50%"
-                innerRadius={60} // Optional: Donut chart looks cleaner in dark mode
-                outerRadius={80}
-                paddingAngle={5}
+                outerRadius={100}
                 label={({ name, percent }) =>
-                  `${name} ${(percent * 100).toFixed(0)}%`
+                  `${String(name).slice(0, 12)} ${(percent * 100).toFixed(0)}%`
                 }
+                labelLine={false}
               >
-                {data.map((entry, index) => (
-                  <Cell
-                    key={`cell-${index}`}
-                    fill={COLORS[index % COLORS.length]}
-                    stroke="#18181b"
-                    strokeWidth={2}
-                  />
+                {chartData.map((_, i) => (
+                  <Cell key={i} fill={PALETTE[i % PALETTE.length]} />
                 ))}
               </Pie>
-              <Tooltip
-                contentStyle={{
-                  backgroundColor: "#18181b",
-                  border: "1px solid #3f3f46",
-                  borderRadius: "12px",
-                }}
+              <Tooltip content={<CustomTooltip />} />
+              <Legend
+                formatter={(v) => (
+                  <span className="text-zinc-400 text-xs">{v}</span>
+                )}
               />
             </PieChart>
           )}
         </ResponsiveContainer>
       </div>
-    );
-  };
+    </div>
+  );
+}
+
+function DataTable({ data }) {
+  const [expanded, setExpanded] = useState(false);
+  if (!data?.length) return null;
+
+  const cols = Object.keys(data[0]);
+  const displayed = expanded ? data : data.slice(0, 10);
+
   return (
-    <motion.div
-      initial={{ opacity: 0, y: 20 }}
-      animate={{ opacity: 1, y: 0 }}
-      className="space-y-8"
-    >
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
-        <div className="lg:col-span-2 space-y-6">
-          <div className="bg-zinc-900/50 border border-zinc-800 rounded-2xl overflow-hidden">
-            <div className="bg-zinc-800/50 px-6 py-3 border-bottom border-zinc-800 flex items-center gap-2">
-              <Info className="w-4 h-4 text-zinc-400" />
-              <span className="text-xs font-semibold text-zinc-400 uppercase tracking-wider">
-                Analysis Summary
-              </span>
-            </div>
-            <div className="p-6">
-              <p className="text-zinc-100 text-lg leading-relaxed">
-                {insights.summary}
-              </p>
-            </div>
-          </div>
-
-          <div className="bg-zinc-900/50 border border-zinc-800 rounded-2xl overflow-hidden">
-            <div className="bg-zinc-800/50 px-6 py-3 border-bottom border-zinc-800 flex items-center gap-2">
-              <Terminal className="w-4 h-4 text-zinc-400" />
-              <span className="text-xs font-semibold text-zinc-400 uppercase tracking-wider">
-                Generated SQL
-              </span>
-            </div>
-            <div className="p-6">
-              <code className="text-zinc-400 text-sm font-mono block whitespace-pre-wrap">
-                {sql}
-              </code>
-            </div>
-          </div>
-        </div>
-
-        <div className="bg-zinc-900/50 border border-zinc-800 rounded-2xl overflow-hidden h-fit">
-          <div className="bg-zinc-800/50 px-6 py-3 border-bottom border-zinc-800 flex items-center gap-2">
-            <Lightbulb className="w-4 h-4 text-zinc-400" />
-            <span className="text-xs font-semibold text-zinc-400 uppercase tracking-wider">
-              Key Insights
-            </span>
-          </div>
-          <div className="p-6 space-y-4">
-            {insights.insights.map((insight, i) => (
-              <div key={i} className="flex gap-3">
-                <div className="w-1.5 h-1.5 rounded-full bg-zinc-500 mt-2 shrink-0" />
-                <p className="text-zinc-300 text-sm">{insight}</p>
-              </div>
-            ))}
-          </div>
-        </div>
-      </div>
-
-      {renderChart()}
-
-      <div className="bg-zinc-900/50 border border-zinc-800 rounded-2xl overflow-hidden">
-        <div className="bg-zinc-800/50 px-6 py-3 border-bottom border-zinc-800 flex items-center justify-between">
-          <div className="flex items-center gap-2">
-            <Table className="w-4 h-4 text-zinc-400" />
-            <span className="text-xs font-semibold text-zinc-400 uppercase tracking-wider">
-              Raw Data
-            </span>
-          </div>
-          <span className="text-[10px] text-zinc-500 font-mono">
-            {data.length} rows returned
+    <div className="border border-white/5 rounded-2xl overflow-hidden">
+      <div className="flex items-center justify-between px-5 py-3 bg-white/3 border-b border-white/5">
+        <div className="flex items-center gap-2">
+          <Icon icon="solar:table-bold-duotone" className="text-violet-400" width={16} />
+          <span className="text-xs font-bold text-zinc-400 uppercase tracking-widest">
+            Raw Data
           </span>
         </div>
-        <div className="overflow-x-auto">
-          <table className="w-full text-left border-collapse">
-            <thead>
-              <tr className="border-b border-zinc-800">
-                {data.length > 0 &&
-                  Object.keys(data[0]).map((key) => (
-                    <th
-                      key={key}
-                      className="px-6 py-4 text-xs font-semibold text-zinc-500 uppercase tracking-wider"
-                    >
-                      {key}
-                    </th>
-                  ))}
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-zinc-800/50">
-              {data.map((row, i) => (
-                <tr key={i} className="hover:bg-zinc-800/30 transition-colors">
-                  {Object.values(row).map((val, j) => (
-                    <td
-                      key={j}
-                      className="px-6 py-4 text-sm text-zinc-300 font-mono"
-                    >
-                      {val?.toString() || "NULL"}
-                    </td>
-                  ))}
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+        <span className="text-[10px] font-mono text-zinc-600">
+          {data.length} rows · {cols.length} cols
+        </span>
       </div>
+      <div className="overflow-x-auto max-h-96">
+        <table className="w-full text-left border-collapse text-sm">
+          <thead className="sticky top-0 bg-[#0a0419]">
+            <tr>
+              {cols.map((k) => (
+                <th
+                  key={k}
+                  className="px-5 py-3 text-[10px] font-bold text-zinc-500 uppercase tracking-wider whitespace-nowrap border-b border-white/5"
+                >
+                  {k}
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {displayed.map((row, i) => (
+              <tr
+                key={i}
+                className="border-b border-white/3 hover:bg-violet-500/5 transition-colors"
+              >
+                {Object.values(row).map((val, j) => (
+                  <td
+                    key={j}
+                    className="px-5 py-3 text-zinc-300 font-mono text-xs whitespace-nowrap"
+                  >
+                    {val === null || val === undefined ? (
+                      <span className="text-zinc-700 italic">NULL</span>
+                    ) : (
+                      String(val)
+                    )}
+                  </td>
+                ))}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      {data.length > 10 && (
+        <button
+          onClick={() => setExpanded((v) => !v)}
+          className="w-full py-3 text-xs font-bold text-zinc-500 hover:text-zinc-300 bg-white/2 hover:bg-white/5 transition-colors flex items-center justify-center gap-1"
+        >
+          <Icon
+            icon={expanded ? "solar:alt-arrow-up-bold" : "solar:alt-arrow-down-bold"}
+            width={12}
+          />
+          {expanded ? "Show less" : `Show all ${data.length} rows`}
+        </button>
+      )}
+    </div>
+  );
+}
+
+export default function DataDisplay({ data, sql, insights, error }) {
+  if (error) {
+    return (
+      <motion.div
+        initial={{ opacity: 0, y: 12 }}
+        animate={{ opacity: 1, y: 0 }}
+        className="bg-red-900/20 border border-red-500/20 p-6 rounded-2xl flex items-start gap-4"
+      >
+        <Icon icon="solar:danger-triangle-bold-duotone" className="text-red-400 shrink-0 mt-0.5" width={22} />
+        <div>
+          <p className="text-red-400 font-bold text-sm mb-1">Query Error</p>
+          <p className="text-red-200/60 text-sm leading-relaxed">{error}</p>
+        </div>
+      </motion.div>
+    );
+  }
+
+  return (
+    <motion.div
+      initial={{ opacity: 0, y: 16 }}
+      animate={{ opacity: 1, y: 0 }}
+      transition={{ duration: 0.3 }}
+      className="space-y-4"
+    >
+      {/* Summary — hero card */}
+      <div className="relative bg-gradient-to-br from-violet-500/10 via-[#0d0520] to-fuchsia-500/5 border border-violet-500/20 rounded-2xl p-6 overflow-hidden">
+        <div className="absolute top-0 right-0 w-48 h-48 bg-violet-600/10 rounded-full blur-3xl -translate-y-1/2 translate-x-1/2 pointer-events-none" />
+        <div className="flex items-start gap-3 mb-4">
+          <div className="w-8 h-8 rounded-xl bg-violet-500/20 flex items-center justify-center shrink-0">
+            <Icon icon="solar:magic-stick-3-bold-duotone" className="text-violet-400" width={16} />
+          </div>
+          <div>
+            <p className="text-xs font-bold text-violet-400 uppercase tracking-widest">Answer</p>
+          </div>
+        </div>
+        <p className="text-white text-base leading-relaxed font-medium">
+          {insights?.summary || "Analysis complete."}
+        </p>
+        {insights?.basis && (
+          <p className="mt-3 text-xs text-zinc-500 flex items-center gap-1.5">
+            <Icon icon="solar:info-circle-bold" width={12} />
+            {insights.basis}
+          </p>
+        )}
+      </div>
+
+      {/* Insights grid */}
+      {insights?.insights?.length > 0 && (
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          {insights.insights.map((insight, i) => (
+            <div
+              key={i}
+              className="flex items-start gap-3 p-4 bg-white/3 border border-white/5 rounded-xl"
+            >
+              <div className="w-5 h-5 rounded-lg bg-fuchsia-500/20 flex items-center justify-center shrink-0 mt-0.5">
+                <Icon icon="solar:lightbulb-bold-duotone" className="text-fuchsia-400" width={12} />
+              </div>
+              <p className="text-zinc-300 text-sm leading-relaxed">{insight}</p>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {/* Chart */}
+      <Chart
+        data={data}
+        chartType={insights?.chartType}
+        chartConfig={insights?.chartConfig}
+      />
+
+      {/* SQL (hidden by default) */}
+      <SQLDropdown sql={sql} />
+
+      {/* Data table */}
+      {data?.length > 0 && <DataTable data={data} />}
     </motion.div>
   );
 }

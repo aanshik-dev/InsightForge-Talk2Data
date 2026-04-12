@@ -1,212 +1,237 @@
-import React from "react";
+// src/Components/Documentation.jsx
+import React, { useState } from "react";
 import { Icon } from "@iconify/react";
+import { motion, AnimatePresence } from "framer-motion";
 
-export default function Documentation() {
-  const sections = [
-    {
-      title: "System Architecture",
-      icon: "solar:layers-minimalistic-bold-duotone",
-      content: (
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-          {[
-            {
-              step: "01",
-              agent: "Table Selector",
-              desc: "Identifies relevant tables using metadata embeddings to reduce query noise.",
-            },
-            {
-              step: "02",
-              agent: "SQL Generator",
-              desc: "Translates natural language into precise, schema-aware SQLite queries.",
-            },
-            {
-              step: "03",
-              agent: "Execution Engine",
-              desc: "Runs queries in a secure, read-only environment with parameterization.",
-            },
-            {
-              step: "04",
-              agent: "Insight Generator",
-              desc: "Transforms raw data rows into narrative summaries and trend highlights.",
-            },
-          ].map((item, idx) => (
-            <div
-              key={idx}
-              className="p-4 rounded-xl bg-zinc-900/50 border border-zinc-800"
-            >
-              <span className="text-xs font-mono text-zinc-500 mb-2 block">
-                {item.step}
-              </span>
-              <h4 className="text-zinc-100 font-medium mb-1">{item.agent}</h4>
-              <p className="text-sm text-zinc-400">{item.desc}</p>
-            </div>
-          ))}
-        </div>
-      ),
-    },
-    {
-      title: "Database Schema & Relationships",
-      icon: "solar:database-bold-duotone",
-      content: (
-        <div className="space-y-8">
-          <div className="overflow-x-auto">
-            <table className="w-full text-left border-collapse">
-              <thead>
-                <tr className="border-b border-zinc-800 text-zinc-500 text-sm">
-                  <th className="pb-3 pr-4 font-medium">Table</th>
-                  <th className="pb-3 pr-4 font-medium">Attributes</th>
-                  <th className="pb-3 font-medium">Description</th>
-                </tr>
-              </thead>
-              <tbody className="text-sm divide-y divide-zinc-900">
-                <tr>
-                  <td className="py-4 pr-4 font-mono text-zinc-300">
-                    customers
-                  </td>
-                  <td className="py-4 pr-4 text-zinc-500">
-                    customer_id, name, age, job_type, region, segment, is_active
-                  </td>
-                  <td className="py-4 text-zinc-400">
-                    Core demographic data and user segments (Platinum, Gold,
-                    Silver).
-                  </td>
-                </tr>
-                <tr>
-                  <td className="py-4 pr-4 font-mono text-zinc-300">
-                    accounts
-                  </td>
-                  <td className="py-4 pr-4 text-zinc-500">
-                    account_id, customer_id, type, balance, open_date, status
-                  </td>
-                  <td className="py-4 text-zinc-400">
-                    Financial accounts linked to customers. Types: Savings,
-                    Checking, CC.
-                  </td>
-                </tr>
-                <tr>
-                  <td className="py-4 pr-4 font-mono text-zinc-300">
-                    transactions
-                  </td>
-                  <td className="py-4 pr-4 text-zinc-500">
-                    transaction_id, account_id, date, datetime, amount,
-                    category, merchant
-                  </td>
-                  <td className="py-4 text-zinc-400">
-                    Ledger of all movements. 'Salary' is income; others are
-                    expenditure.
-                  </td>
-                </tr>
-                <tr>
-                  <td className="py-4 pr-4 font-mono text-zinc-300">
-                    support_tickets
-                  </td>
-                  <td className="py-4 pr-4 text-zinc-500">
-                    ticket_id, customer_id, account_id, issue_type, sentiment,
-                    resolution_time
-                  </td>
-                  <td className="py-4 text-zinc-400">
-                    Customer service logs. Sentiment impacts account status
-                    logic.
-                  </td>
-                </tr>
-              </tbody>
-            </table>
-          </div>
-          <div className="p-4 rounded-xl bg-blue-500/5 border border-blue-500/20">
-            <h4 className="flex items-center gap-2 text-blue-400 text-sm font-semibold mb-2">
-              <Icon icon="solar:link-bold" /> Relationship Logic
-            </h4>
-            <ul className="text-xs text-zinc-400 space-y-1 list-disc ml-4">
-              <li>Transactions reach Customers via the Accounts table.</li>
-              <li>
-                Support Tickets use LEFT JOINs as account_id can be null (~22%).
-              </li>
-              <li>
-                Data Dictionary is used for metadata reference only (never
-                joined).
-              </li>
-            </ul>
-          </div>
-        </div>
-      ),
-    },
-    {
-      title: "Core Techniques",
-      icon: "solar:magic-stick-3-bold-duotone",
-      content: (
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-          {[
-            {
-              title: "Semantic Caching",
-              desc: "Reduces latency by storing and retrieving similar NL queries.",
-            },
-            {
-              title: "RAG Integration",
-              desc: "Augments SQL generation with unstructured metadata context.",
-            },
-            {
-              title: "Read-Only Isolation",
-              desc: "Strict database roles ensure zero risk of data mutation.",
-            },
-          ].map((tech, i) => (
-            <div
-              key={i}
-              className="p-4 rounded-xl bg-zinc-900/30 border border-zinc-900"
-            >
-              <h5 className="text-zinc-200 text-sm font-semibold mb-1">
-                {tech.title}
-              </h5>
-              <p className="text-xs text-zinc-500 leading-relaxed">
-                {tech.desc}
-              </p>
-            </div>
-          ))}
-        </div>
-      ),
-    },
-  ];
+const sections = [
+  {
+    id: "overview",
+    title: "Overview",
+    icon: "solar:home-2-bold-duotone",
+    content: `Talk2Data is a multi-agent AI system that translates natural language questions into SQL queries, executes them against your database, and returns plain-English answers with visualizations.
+
+The system uses a 4-agent pipeline:
+1. **Table Selector** — identifies which tables are relevant to your question
+2. **SQL Generator** — writes a precise SQLite query using the relevant schema
+3. **Execution Agent** — runs the query safely with automatic retry and error correction
+4. **Insight Generator** — interprets results and produces a human-readable answer
+
+All agents run on the Groq API using LLaMA 3.3 70B for fast, reliable responses.`,
+  },
+  {
+    id: "quickstart",
+    title: "Quick Start",
+    icon: "solar:play-bold-duotone",
+    content: `**1. Start the backend**
+\`\`\`bash
+cd backend
+pip install -r requirements.txt
+uvicorn main:app --reload --port 8000
+\`\`\`
+
+**2. Add your CSVs**
+Place your CSV files in the \`Database/\` folder at the project root. The backend loads all CSV files automatically on startup.
+
+**3. Start the frontend**
+\`\`\`bash
+cd frontend
+npm install
+npm run dev
+\`\`\`
+
+**4. Open your browser**
+Navigate to \`http://localhost:5173\` and start asking questions.`,
+  },
+  {
+    id: "modes",
+    title: "Query Modes",
+    icon: "solar:chat-round-dots-bold-duotone",
+    content: `**Home (Single Query)**
+Ask a one-off question. Each query is independent. Best for exploring data quickly.
+
+**Chat (Conversational)**
+A full chat interface where each message builds on the previous. The agent remembers what was discussed and can follow up references like "show me more details about the second one."
+
+**Custom Data**
+Upload your own CSV file. The system extracts the schema automatically and creates an isolated session. You can then switch to Chat mode to have a full conversation with your file.`,
+  },
+  {
+    id: "agents",
+    title: "Agent Pipeline",
+    icon: "solar:cpu-bold-duotone",
+    content: `**Agent 1: Table Selector**
+Reads the full schema and returns only the table names needed to answer the question. This reduces noise in subsequent prompts and improves SQL accuracy.
+
+**Agent 2: SQL Generator**
+Uses the filtered tables and full schema to write a SQLite query. Rules enforced: readable aliases, 500-row limit by default, ORDER BY required for ranking questions, and explicit metric declarations for ambiguous queries like "best customer."
+
+**Agent 3: Execution Agent**
+Runs the SQL against the in-memory SQLite database. If execution fails, it automatically sends the error + original SQL back to the LLM for correction and retries up to 2 times before surfacing the error.
+
+**Agent 4: Insight Generator**
+Analyzes the result data and produces a structured JSON response containing a direct summary, actionable insights, chart type recommendation, and axis configuration for visualization.`,
+  },
+  {
+    id: "prompts",
+    title: "Customizing Prompts",
+    icon: "solar:document-text-bold-duotone",
+    content: `All agent prompts live in \`backend/prompts/prompts.py\`. You can edit them without touching any business logic.
+
+Key prompts:
+- \`TABLE_SELECTOR_PROMPT\` — controls how tables are selected
+- \`SQL_GENERATOR_PROMPT\` — controls SQL style, limits, and ranking behavior  
+- \`INSIGHT_GENERATOR_PROMPT\` — controls the summary tone and chart selection rules
+- \`META_RESPONSE_PROMPT\` — handles schema/structure questions
+- \`SQL_FIX_PROMPT\` — used for automatic error recovery
+
+Model settings and row limits are in \`backend/config/settings.py\`.`,
+  },
+  {
+    id: "custom-data",
+    title: "Custom CSV Upload",
+    icon: "solar:upload-square-bold-duotone",
+    content: `Click **Custom Data** in the sidebar to upload any CSV file.
+
+The system will:
+1. Parse the file and load it into an isolated in-memory SQLite table
+2. Extract the schema (column names and types)
+3. Show a preview of the first 5 rows
+4. Create a unique session ID for your upload
+
+You can then click **Chat with this file** to open a conversational session scoped to your CSV, or **One-shot Query** to ask a single question.
+
+Your uploaded data is stored in memory only and is not persisted to disk. Sessions are cleared when the backend restarts.`,
+  },
+];
+
+function Section({ section }) {
+  const [open, setOpen] = useState(false);
+
+  const renderContent = (text) => {
+    return text.split("\n").map((line, i) => {
+      if (line.startsWith("**") && line.endsWith("**")) {
+        return (
+          <p key={i} className="font-bold text-white text-sm mt-4 mb-1 first:mt-0">
+            {line.replace(/\*\*/g, "")}
+          </p>
+        );
+      }
+      if (line.includes("**")) {
+        const parts = line.split(/\*\*(.*?)\*\*/g);
+        return (
+          <p key={i} className="text-zinc-400 text-sm leading-relaxed mb-1">
+            {parts.map((part, j) =>
+              j % 2 === 1 ? (
+                <strong key={j} className="text-zinc-200 font-semibold">
+                  {part}
+                </strong>
+              ) : (
+                part
+              )
+            )}
+          </p>
+        );
+      }
+      if (line.startsWith("```")) return null;
+      if (line.startsWith("1.") || line.startsWith("2.") || line.startsWith("3.") || line.startsWith("4.")) {
+        return (
+          <p key={i} className="text-zinc-400 text-sm leading-relaxed ml-2 mb-1 flex gap-2">
+            <span className="text-violet-400 font-bold shrink-0">{line.split(".")[0]}.</span>
+            <span>{line.slice(line.indexOf(".") + 2)}</span>
+          </p>
+        );
+      }
+      if (line.startsWith("`") && line.includes("bash")) return null;
+      if (line.match(/^\s*cd |^\s*pip |^\s*npm |^\s*uvicorn /)) {
+        return (
+          <code
+            key={i}
+            className="block bg-[#0d0520] border border-white/5 rounded-lg px-4 py-2 text-xs font-mono text-violet-300 mb-1"
+          >
+            {line.trim()}
+          </code>
+        );
+      }
+      if (!line.trim()) return <div key={i} className="h-2" />;
+      return (
+        <p key={i} className="text-zinc-400 text-sm leading-relaxed">
+          {line}
+        </p>
+      );
+    });
+  };
 
   return (
-    <div className="min-h-screen bg-zinc-950 text-zinc-100 selection:bg-zinc-100 selection:text-zinc-950 px-6 py-20">
-      <div className="max-w-4xl mx-auto space-y-20">
-        {/* Header */}
-        <header className="space-y-4">
-          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-zinc-900 border border-zinc-800 text-xs font-medium text-zinc-400">
-            <span className="relative flex h-2 w-2">
-              <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-zinc-500 opacity-75"></span>
-              <span className="relative inline-flex rounded-full h-2 w-2 bg-zinc-400"></span>
-            </span>
-            v1.0.0 Documentation
+    <div className="border border-white/5 rounded-2xl overflow-hidden">
+      <button
+        onClick={() => setOpen((v) => !v)}
+        className="w-full flex items-center justify-between px-6 py-4 bg-white/2 hover:bg-white/4 transition-colors text-left"
+      >
+        <div className="flex items-center gap-3">
+          <div className="w-8 h-8 rounded-xl bg-violet-500/15 flex items-center justify-center">
+            <Icon icon={section.icon} className="text-violet-400" width={16} />
           </div>
-          <h1 className="text-5xl font-bold tracking-tight">
-            Technical <span className="text-zinc-500">Specifications.</span>
-          </h1>
-          <p className="text-zinc-400 text-lg max-w-2xl">
-            Deep dive into the Antigravity architecture, agent logic, and the
-            underlying data structures powering Talk2Data.
-          </p>
-        </header>
+          <span className="text-white font-bold text-sm">{section.title}</span>
+        </div>
+        <Icon
+          icon={open ? "solar:alt-arrow-up-bold" : "solar:alt-arrow-down-bold"}
+          className="text-zinc-600"
+          width={16}
+        />
+      </button>
+      <AnimatePresence>
+        {open && (
+          <motion.div
+            initial={{ height: 0, opacity: 0 }}
+            animate={{ height: "auto", opacity: 1 }}
+            exit={{ height: 0, opacity: 0 }}
+            transition={{ duration: 0.2 }}
+            className="overflow-hidden"
+          >
+            <div className="px-6 py-5 border-t border-white/5 space-y-1">
+              {renderContent(section.content)}
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+    </div>
+  );
+}
 
-        {/* Content Sections */}
-        <div className="space-y-24">
-          {sections.map((section, idx) => (
-            <section key={idx} className="space-y-8">
-              <div className="flex items-center gap-4">
-                <div className="p-2 rounded-lg bg-zinc-900 border border-zinc-800">
-                  <Icon
-                    icon={section.icon}
-                    className="text-2xl text-zinc-400"
-                  />
-                </div>
-                <h2 className="text-2xl font-semibold tracking-tight">
-                  {section.title}
-                </h2>
-              </div>
-              <div className="pl-2 border-l border-zinc-900 ml-6">
-                {section.content}
-              </div>
-            </section>
+export default function Documentation() {
+  return (
+    <div className="flex-1 overflow-y-auto">
+      <div className="max-w-3xl mx-auto px-6 py-10 space-y-6">
+        <div>
+          <h1 className="text-3xl font-black text-white mb-2">Documentation</h1>
+          <p className="text-zinc-500 text-sm">
+            Everything you need to understand, configure, and extend Talk2Data.
+          </p>
+        </div>
+
+        <div className="space-y-3">
+          {sections.map((s) => (
+            <Section key={s.id} section={s} />
           ))}
+        </div>
+
+        <div className="bg-violet-500/10 border border-violet-500/20 rounded-2xl p-6">
+          <div className="flex items-center gap-3 mb-3">
+            <Icon icon="solar:github-bold-duotone" className="text-violet-400" width={20} />
+            <p className="text-violet-300 font-bold text-sm">Open Source</p>
+          </div>
+          <p className="text-zinc-500 text-sm leading-relaxed">
+            Talk2Data is open source. Contributions, issues, and feedback are welcome on GitHub.
+          </p>
+          <a
+            href="https://github.com/aanshik-dev/TalkToData"
+            target="_blank"
+            rel="noreferrer"
+            className="inline-flex items-center gap-2 mt-4 px-4 py-2 rounded-xl bg-violet-500/20 hover:bg-violet-500/30 text-violet-300 text-xs font-bold transition-colors"
+          >
+            <Icon icon="solar:arrow-right-up-bold" width={12} />
+            View on GitHub
+          </a>
         </div>
       </div>
     </div>
