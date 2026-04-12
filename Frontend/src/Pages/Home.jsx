@@ -35,7 +35,14 @@ export default function Home() {
     insights: false,
   });
 
-  const { sessionId, conversationHistory, appendHistory } = useSession();
+  const {
+    sessionInfo,
+    useCustomSource,
+    setUseCustomSource,
+    activeSessionId,
+    conversationHistory,
+    appendHistory,
+  } = useSession();
   const { addEntry } = useHistory();
 
   const handleQuery = async (query) => {
@@ -50,7 +57,11 @@ export default function Home() {
     });
 
     try {
-      const data = await api.analyze(query, sessionId, conversationHistory);
+      const data = await api.analyze(
+        query,
+        activeSessionId,
+        conversationHistory,
+      );
       setSteps({
         selector: true,
         generator: true,
@@ -59,13 +70,20 @@ export default function Home() {
       });
       setResults(data);
       appendHistory(query, data.insights?.summary || "");
-      addEntry({ query, summary: data.insights?.summary, sessionId });
+      addEntry({
+        query,
+        summary: data.insights?.summary,
+        sessionId: activeSessionId,
+      });
     } catch (err) {
       setError(err.message);
     } finally {
       setIsLoading(false);
     }
   };
+
+  // Only show the data source banner when there is a custom CSV loaded
+  const hasCustomFile = sessionInfo !== null;
 
   return (
     <div className="flex-1 overflow-y-auto">
@@ -101,6 +119,56 @@ export default function Home() {
             </div>
           ))}
         </div>
+
+        {/* ── Data Source Selector (only when a CSV is uploaded) ── */}
+        {hasCustomFile && (
+          <div className="flex items-center gap-3 p-3 rounded-2xl border border-white/8 bg-white/3">
+            <Icon
+              icon="solar:database-bold-duotone"
+              className="text-zinc-500 shrink-0"
+              width={18}
+            />
+            <span className="text-xs text-zinc-500 font-medium mr-1">
+              Data source:
+            </span>
+
+            {/* Default DB button */}
+            <button
+              onClick={() => setUseCustomSource(false)}
+              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${
+                !useCustomSource
+                  ? "bg-violet-600 text-white shadow shadow-violet-500/30"
+                  : "bg-white/5 text-zinc-400 hover:text-zinc-200 hover:bg-white/10"
+              }`}
+            >
+              <Icon icon="solar:server-bold-duotone" width={13} />
+              Default Database
+            </button>
+
+            {/* Divider */}
+            <span className="text-zinc-700 text-xs">or</span>
+
+            {/* Custom CSV button */}
+            <button
+              onClick={() => setUseCustomSource(true)}
+              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${
+                useCustomSource
+                  ? "bg-emerald-600 text-white shadow shadow-emerald-500/30"
+                  : "bg-white/5 text-zinc-400 hover:text-zinc-200 hover:bg-white/10"
+              }`}
+            >
+              <Icon icon="solar:file-text-bold-duotone" width={13} />
+              {sessionInfo?.tableName ?? "Uploaded CSV"}
+            </button>
+
+            {/* Active source label */}
+            <span className="ml-auto text-[10px] text-zinc-600 font-mono">
+              {useCustomSource
+                ? `→ ${sessionInfo?.rowCount?.toLocaleString() ?? "?"} rows · ${sessionInfo?.columns?.length ?? "?"} cols`
+                : "→ 4 tables"}
+            </span>
+          </div>
+        )}
 
         {/* Query */}
         <QueryInterface
