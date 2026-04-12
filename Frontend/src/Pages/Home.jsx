@@ -61,7 +61,7 @@ export default function Home() {
             <span className="text-zinc-500">plain English.</span>
           </h1>
           <p className="text-zinc-400 text-lg md:text-xl leading-relaxed">
-            Antigravity uses a multi-agent architecture to transform natural
+            Talk2Data uses a multi-agent architecture to transform natural
             language into verified SQL insights with transparent data sources.
           </p>
         </section>
