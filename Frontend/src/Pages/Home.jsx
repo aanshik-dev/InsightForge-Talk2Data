@@ -1,7 +1,29 @@
-import React, { useState, useRef } from "react";
+// src/pages/Home.jsx
+import React, { useState } from "react";
 import { Icon } from "@iconify/react";
-import QueryInterface from "../Components/QueryInterface";
-import DataDisplay from "../Components/DataDisplay";
+import QueryInterface from "../components/QueryInterface";
+import DataDisplay from "../components/DataDisplay";
+import { api } from "../services/api";
+import { useHistory } from "../hooks/useHistory";
+import { useSession } from "../context/SessionContext";
+
+const FEATURES = [
+  {
+    icon: "solar:shield-check-bold-duotone",
+    label: "Read-only",
+    desc: "Secure read-only database access",
+  },
+  {
+    icon: "solar:cpu-bold-duotone",
+    label: "Multi-agent",
+    desc: "4-agent pipeline: select → generate → execute → explain",
+  },
+  {
+    icon: "solar:chart-2-bold-duotone",
+    label: "Visualized",
+    desc: "Auto-picks the best chart for your data",
+  },
+];
 
 export default function Home() {
   const [isLoading, setIsLoading] = useState(false);
@@ -14,12 +36,13 @@ export default function Home() {
     insights: false,
   });
 
-  // Persists across renders — stores the session_id returned by the first query
-  const sessionIdRef = useRef(null);
+  const { sessionId, conversationHistory, appendHistory } = useSession();
+  const { addEntry } = useHistory();
 
   const handleQuery = async (query) => {
     setIsLoading(true);
     setError(null);
+    setResults(null);
     setSteps({
       selector: true,
       generator: true,
@@ -28,40 +51,16 @@ export default function Home() {
     });
 
     try {
-      const body = { query };
-
-      // If we already have a session_id from a previous query, send it back
-      // so the backend can retrieve the conversation history for this session.
-      if (sessionIdRef.current) {
-        body.session_id = sessionIdRef.current;
-      }
-
-      const response = await fetch("http://localhost:8000/api/analyze", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(body),
-      });
-
-      if (!response.ok) {
-        const errData = await response.json();
-        throw new Error(errData.detail || "Analysis failed");
-      }
-
-      const data = await response.json();
-
-      // Store the session_id for the next query
-      if (data.session_id) {
-        sessionIdRef.current = data.session_id;
-      }
-
+      const data = await api.analyze(query, sessionId, conversationHistory);
       setSteps({
         selector: true,
         generator: true,
         executor: true,
         insights: true,
       });
-      console.log(data);
       setResults(data);
+      appendHistory(query, data.insights?.summary || "");
+      addEntry({ query, summary: data.insights?.summary, sessionId });
     } catch (err) {
       setError(err.message);
     } finally {
@@ -69,104 +68,55 @@ export default function Home() {
     }
   };
 
-  // Call this to start a brand-new conversation (e.g. a "New Chat" button)
-  const handleNewSession = () => {
-    sessionIdRef.current = null;
-    setResults(null);
-    setError(null);
-    setSteps({
-      selector: false,
-      generator: false,
-      executor: false,
-      insights: false,
-    });
-  };
-
   return (
-    <div className="min-h-screen bg-zinc-950 text-zinc-100 selection:bg-zinc-100 selection:text-zinc-950">
-      <main className="max-w-7xl mx-auto px-6 py-12 space-y-16">
-        {/* Hero Section */}
-        <section className="text-center space-y-6 max-w-3xl mx-auto">
-          <h1 className="text-5xl md:text-7xl font-bold tracking-tight leading-[1.1]">
-            Query your data in{" "}
-            <span className="text-zinc-500">plain English.</span>
-          </h1>
-          <p className="text-zinc-400 text-lg md:text-xl leading-relaxed">
-            Talk2Data uses a multi-agent architecture to transform natural
-            language into verified SQL insights with transparent data sources.
-          </p>
-
-          {/* New session button — only shown once a session has started */}
-          {sessionIdRef.current && (
-            <button
-              onClick={handleNewSession}
-              className="mt-2 px-4 py-1.5 rounded-full border border-zinc-700 text-xs text-zinc-400 hover:border-zinc-500 hover:text-zinc-200 transition-colors"
-            >
-              Start new conversation
-            </button>
-          )}
-        </section>
-
-        {/* Query Section */}
-        <section className="space-y-12">
-          <QueryInterface
-            onQuery={handleQuery}
-            isLoading={isLoading}
-            steps={steps}
-          />
-
-          <div className="max-w-4xl mx-auto">
-            {results ? (
-              <DataDisplay {...results} />
-            ) : error ? (
-              <DataDisplay
-                data={[]}
-                sql=""
-                insights={{ summary: "", insights: [], chartType: "none" }}
-                error={error}
-              />
-            ) : (
-              !isLoading && (
-                <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-                  {[
-                    {
-                      icon: "material-symbols:shield-outline",
-                      title: "Secure Execution",
-                      desc: "Read-only database access with parameterized queries.",
-                    },
-                    {
-                      icon: "tabler:clock",
-                      title: "Fast Responses",
-                      desc: "Optimized query execution and semantic caching.",
-                    },
-                    {
-                      icon: "mage:stack-fill",
-                      title: "Multi-Agent",
-                      desc: "Domain-specific agents for selection, generation, and insights.",
-                    },
-                  ].map((feature, i) => (
-                    <div
-                      key={i}
-                      className="p-6 rounded-2xl bg-zinc-900/30 border border-zinc-900 space-y-4"
-                    >
-                      <Icon
-                        className="text-zinc-500 text-3xl"
-                        icon={feature.icon}
-                      />
-                      <h3 className="font-semibold text-zinc-100">
-                        {feature.title}
-                      </h3>
-                      <p className="text-sm text-zinc-500 leading-relaxed">
-                        {feature.desc}
-                      </p>
-                    </div>
-                  ))}
-                </div>
-              )
-            )}
+    <div className="flex-1 overflow-y-auto">
+      <div className="max-w-4xl mx-auto px-6 py-10 space-y-10">
+        {/* Hero */}
+        <section className="text-center space-y-4 pt-6">
+          <div className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full border border-violet-500/30 bg-violet-500/10 text-violet-300 text-xs font-bold uppercase tracking-widest mb-2">
+            <div className="w-1.5 h-1.5 rounded-full bg-violet-400 animate-pulse" />
+            AI-Powered Data Analysis
           </div>
+          <h1 className="text-4xl md:text-5xl font-black tracking-tight text-white leading-tight">
+            Ask your database
+            <br />
+            <span className="bg-gradient-to-r from-violet-400 to-fuchsia-400 bg-clip-text text-transparent">
+              in plain English.
+            </span>
+          </h1>
+          <p className="text-zinc-500 text-base max-w-xl mx-auto leading-relaxed">
+            A 4-agent system transforms your question into verified SQL insights
+            — with transparent data sources and clear answers.
+          </p>
         </section>
-      </main>
+
+        {/* Feature pills */}
+        <div className="flex flex-wrap justify-center gap-3">
+          {FEATURES.map((f) => (
+            <div
+              key={f.label}
+              className="flex items-center gap-2 px-4 py-2 rounded-full bg-white/3 border border-white/8 text-zinc-400 text-xs font-medium"
+            >
+              <Icon icon={f.icon} className="text-violet-400" width={14} />
+              <span>{f.desc}</span>
+            </div>
+          ))}
+        </div>
+
+        {/* Query */}
+        <QueryInterface
+          onQuery={handleQuery}
+          isLoading={isLoading}
+          steps={steps}
+        />
+
+        {/* Results */}
+        {results ? (
+          <DataDisplay {...results} />
+        ) : error ? (
+          <DataDisplay data={[]} sql="" insights={{}} error={error} />
+        ) : null}
+      </div>
     </div>
   );
 }
