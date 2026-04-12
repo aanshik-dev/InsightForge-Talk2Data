@@ -1,365 +1,337 @@
 """
-agents.py — Talk-to-Data System
-LLM backend : Groq free tier  →  https://console.groq.com/
-Model       : llama-3.3-70b-versatile
+AgentManager — orchestrates the 4-agent pipeline for Talk2Data.
 
-Install:
-    pip install groq
+Pipeline:
+  1. TableSelector   → decide which tables are needed
+  2. SQLGenerator    → write the SQLite query
+  3. ExecutionAgent  → run the query; auto-fix up to MAX_SQL_RETRY_ATTEMPTS times
+  4. InsightGenerator → turn rows into a plain-English answer + chart config
 
-Set your key:
-    export GROQ_API_KEY="gsk_..."
+Key design decisions:
+  • data_dictionary is NEVER loaded into SQLite or queried — it is used only as
+    prompt context injected into SQL_GENERATOR_PROMPT via the schema string.
+  • The large model (llama-3.3-70b-versatile) is used throughout for consistency.
+  • All domain rules live in prompts.py — agents.py has no hard-coded SQL logic.
 """
 
 from __future__ import annotations
 
 import json
-import os
 import re
 import sqlite3
 import traceback
 from typing import Any
 
 from groq import Groq
+import os
+
+from .prompts import (
+    TABLE_SELECTOR_PROMPT,
+    SQL_GENERATOR_PROMPT,
+    SQL_FIX_PROMPT,
+    INSIGHT_GENERATOR_PROMPT,
+    META_RESPONSE_PROMPT,
+)
+from .settings import (
+    GROQ_MODEL,
+    GROQ_TEMPERATURE_SQL,
+    GROQ_TEMPERATURE_INSIGHTS,
+    MAX_SAMPLE_ROWS_INSIGHTS,
+    MAX_SQL_RETRY_ATTEMPTS,
+)
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Helpers
+# ─────────────────────────────────────────────────────────────────────────────
+
+def _strip_sql_fences(text: str) -> str:
+    """Remove markdown code fences the LLM sometimes wraps around SQL."""
+    text = text.strip()
+    text = re.sub(r"^```(?:sql)?[\s]*", "", text, flags=re.IGNORECASE)
+    text = re.sub(r"[\s]*```$", "", text)
+    return text.strip()
+
+
+def _is_meta_question(query: str) -> bool:
+    """Return True when the user is asking about schema / tables, not data."""
+    META_KEYWORDS = [
+        "what tables", "list tables", "show tables", "which tables",
+        "what databases", "schema", "what columns", "what fields",
+        "available data", "what data do you have", "tell me about the database",
+        "describe the database", "what information do you have",
+    ]
+    q = query.lower()
+    return any(kw in q for kw in META_KEYWORDS)
+
+
+def _safe_json_parse(raw: str) -> dict:
+    """Strip markdown fences then parse JSON; return fallback dict on failure."""
+    cleaned = re.sub(r"^```(?:json)?[\s]*", "", raw.strip(), flags=re.IGNORECASE)
+    cleaned = re.sub(r"[\s]*```$", "", cleaned).strip()
+    return json.loads(cleaned)
 
 
 # ─────────────────────────────────────────────────────────────────────────────
-# Load schema.md — single source of truth for all agent prompts
-# File lives at:  Backend/Database/schema.md
+# AgentManager
 # ─────────────────────────────────────────────────────────────────────────────
-def _load_schema_md() -> str:
-    app_dir      = os.path.dirname(os.path.abspath(__file__))   # .../Backend/app/
-    backend_dir  = os.path.dirname(app_dir)                     # .../Backend/
-    schema_path  = os.path.join(backend_dir, "Database", "schema.md")
-    if not os.path.exists(schema_path):
-        raise FileNotFoundError(
-            f"schema.md not found at: {schema_path}\n"
-            "Place schema.md inside Backend/Database/"
-        )
-    with open(schema_path, "r", encoding="utf-8") as f:
-        content = f.read()
-    print(f"[agents] Loaded schema.md from: {schema_path}")
-    return content
-
-SCHEMA_MD = _load_schema_md()
-
-
-# ─────────────────────────────────────────────────────────────────────────────
-# METRIC DEFINITIONS
-# Injected into Agent 2 and Agent 4 so both use identical canonical formulas.
-# ─────────────────────────────────────────────────────────────────────────────
-METRIC_DEFINITIONS = """
-=== CANONICAL METRIC DEFINITIONS ===
-
-Metric Name                | Formula (SQLite)
----------------------------|------------------------------------------------------------------
-Revenue                    | SUM(amount) WHERE category = 'Salary'
-Total Spend                | SUM(amount) WHERE category != 'Salary'
-Entertainment Spend        | SUM(amount) WHERE category = 'Entertainment'
-Travel Spend               | SUM(amount) WHERE category = 'Travel'
-Grocery Spend              | SUM(amount) WHERE category = 'Groceries'
-Anomalous Transactions     | COUNT(*) WHERE category='Entertainment' AND amount>8000
-                           |   AND strftime('%H',datetime)='03'
-Active Accounts            | COUNT(account_id) WHERE status = 'Active'
-Risky Accounts             | COUNT(account_id) WHERE status IN ('Frozen','Under Review')
-Multi-Account Customers    | COUNT(DISTINCT customer_id) holding both Savings AND Credit Card
-Negative Sentiment Tickets | COUNT(ticket_id) WHERE sentiment = 'Negative'
-Avg Resolution Time        | AVG(resolution_time)  — unit: HOURS
-Platinum Customer Count    | COUNT(customer_id) WHERE segment = 'Platinum'
-North Retired Ratio        | COUNT(*) WHERE region='North' AND job_type='Retired'
-                           |   divided by COUNT(*) WHERE region='North'
-"""
-
-# Keep these exports so main.py import doesn't break
-SCHEMA_RULES = SCHEMA_MD
-
 
 class AgentManager:
     def __init__(self):
         self.client = Groq(api_key=os.getenv("GROQ_API_KEY"))
-        self.model  = "llama-3.1-8b-instant"
+        self.model = GROQ_MODEL
 
-    # ──────────────────────────────────────────────────────────────────────────
-    # Agent 1 — Table Selector
-    # ──────────────────────────────────────────────────────────────────────────
+    # ── LLM call ──────────────────────────────────────────────────────────────
+    def _call_llm(
+        self,
+        prompt: str,
+        temperature: float = 0,
+        json_mode: bool = False,
+    ) -> str:
+        kwargs: dict[str, Any] = dict(
+            model=self.model,
+            messages=[{"role": "user", "content": prompt}],
+            temperature=temperature,
+        )
+        if json_mode:
+            kwargs["response_format"] = {"type": "json_object"}
+        response = self.client.chat.completions.create(**kwargs)
+        return response.choices[0].message.content.strip()
+
+    # ── Agent 1 — Table Selector ───────────────────────────────────────────────
     def select_tables(self, user_query: str, schema: str) -> str:
-        prompt = f"""
-You are a database domain expert for a retail-banking analytics system.
-Your ONLY job is to return the table names needed to answer the question.
+        """Return a comma-separated list of relevant table names, or '__meta__'."""
+        if _is_meta_question(user_query):
+            return "__meta__"
 
-{SCHEMA_MD}
-
-Live schema context (column types from the database):
-{schema}
-
-Table-selection rules — follow these exactly:
-1. If the question involves transactions AND customers, you MUST include 'accounts'
-   as well — there is no direct link between customers and transactions.
-2. If the question mentions tickets, complaints, sentiment, resolution time,
-   or issue types, include 'support_tickets'.
-3. If the question involves ticket details AND account details (balance, status,
-   type), include both 'support_tickets' AND 'accounts'.
-4. NEVER include 'data_dictionary' — it is a metadata reference, not a query table.
-5. When in doubt, include the extra table. A wider list is safer than a missing one.
-
-Question: {user_query}
-
-Return ONLY a comma-separated list of table names (e.g. customers, accounts, transactions).
-No explanation. No punctuation other than commas.
-        """.strip()
-
+        prompt = TABLE_SELECTOR_PROMPT.format(schema=schema, query=user_query)
         try:
-            response = self.client.chat.completions.create(
-                model=self.model,
-                messages=[{"role": "user", "content": prompt}],
-                temperature=0,
+            result = self._call_llm(prompt, temperature=GROQ_TEMPERATURE_SQL)
+            tables = result.strip().lower()
+            # Guard: never let data_dictionary slip into the table list
+            tables = ", ".join(
+                t.strip() for t in tables.split(",")
+                if t.strip() and t.strip() != "data_dictionary"
             )
-            return response.choices[0].message.content.strip()
-        except Exception as e:
-            print(f"[TableSelector] Error: {e}")
+            print(f"[TableSelector] → {tables}")
+            return tables
+        except Exception as exc:
+            print(f"[TableSelector] Error: {exc}")
             return ""
 
-    # ──────────────────────────────────────────────────────────────────────────
-    # Agent 2 — SQL Generator  (history-aware)
-    # ──────────────────────────────────────────────────────────────────────────
+    # ── Agent 2 — SQL Generator ────────────────────────────────────────────────
     def generate_sql(
-        self,
-        user_query: str,
-        schema: str,
-        relevant_tables: str,
-        conversation_history: list[dict] | None = None,
+        self, user_query: str, schema: str, relevant_tables: str
     ) -> str:
-        system_prompt = f"""
-You are a SQL expert for a retail-banking SQLite database.
-Generate ONE raw SQLite SELECT query. No markdown fences. No explanation. No comments.
-
-Relevant tables for this query: {relevant_tables}
-
-{SCHEMA_MD}
-
-{METRIC_DEFINITIONS}
-
-Live schema context (column types):
-{schema}
-
-Query-writing rules:
-1. Return ONLY the raw SQL — no ```sql``` fences, no prose before or after.
-2. Use standard SQLite syntax only (see SQLite-specific rules above).
-3. Give every aggregated or calculated column a descriptive alias.
-   Example: SUM(amount) AS total_spend_inr,  AVG(resolution_time) AS avg_resolution_hours
-4. LIMIT 500 rows unless the question asks for a total count or aggregate of all rows.
-5. Never use SELECT * — name the columns explicitly.
-6. Never query or JOIN data_dictionary.
-7. For customer-level transaction queries, always chain through accounts:
-     customers c
-     JOIN accounts a     ON c.customer_id = a.customer_id
-     JOIN transactions t ON a.account_id  = t.account_id
-8. For support_tickets to accounts, always use LEFT JOIN (account_id is nullable):
-     support_tickets st
-     LEFT JOIN accounts a ON st.account_id = a.account_id
-9. For customers to accounts, use LEFT JOIN (not all customers have accounts):
-     customers c
-     LEFT JOIN accounts a ON c.customer_id = a.customer_id
-10. When filtering by hour: strftime('%H', datetime) = '03'  (zero-padded string)
-11. When filtering by month: strftime('%m', date) = '12'
-12. resolution_time is in HOURS — always alias it to show units (e.g. avg_resolution_hours).
-13. If the question references a previous query (e.g. "same but for X", "now filter that",
-    "compare with last result"), use the conversation history to resolve what was asked before.
-If the current query is standalone and does not explicitly refer to past queries,
-IGNORE conversation history completely.
-=== FEW-SHOT EXAMPLES ===
-
-Q: What is the total spend per region?
-SQL:
-SELECT c.region,
-       SUM(t.amount) AS total_spend_inr
-FROM customers c
-JOIN accounts a     ON c.customer_id = a.customer_id
-JOIN transactions t ON a.account_id  = t.account_id
-WHERE t.category != 'Salary'
-GROUP BY c.region
-ORDER BY total_spend_inr DESC;
-
-Q: Which customers with frozen accounts raised negative sentiment tickets?
-SQL:
-SELECT c.customer_id,
-       c.name,
-       c.segment,
-       a.status            AS account_status,
-       st.issue_type,
-       st.sentiment,
-       st.resolution_time  AS resolution_hours
-FROM customers c
-JOIN accounts a         ON c.customer_id = a.customer_id
-JOIN support_tickets st ON c.customer_id = st.customer_id
-WHERE a.status     = 'Frozen'
-  AND st.sentiment = 'Negative'
-ORDER BY st.resolution_time DESC
-LIMIT 500;
-
-Q: What is the average resolution time in hours by issue type?
-SQL:
-SELECT issue_type,
-       ROUND(AVG(resolution_time), 2) AS avg_resolution_hours,
-       COUNT(ticket_id)               AS total_tickets
-FROM support_tickets
-GROUP BY issue_type
-ORDER BY avg_resolution_hours DESC;
-
-Q: Show all anomalous nighttime entertainment transactions.
-SQL:
-SELECT t.transaction_id,
-       t.account_id,
-       t.datetime,
-       t.amount            AS amount_inr,
-       t.merchant,
-       c.customer_id,
-       c.name,
-       c.segment
-FROM transactions t
-JOIN accounts a     ON t.account_id  = a.account_id
-JOIN customers c    ON a.customer_id = c.customer_id
-WHERE t.category = 'Entertainment'
-  AND t.amount   > 8000
-  AND strftime('%H', t.datetime) = '03'
-ORDER BY t.amount DESC;
-
-=== END EXAMPLES ===
-
-Now generate SQL for:
-{user_query}
-        """.strip()
-
-        # Build messages: system → past conversation → current query
-        messages = [{"role": "system", "content": system_prompt}]
-        if conversation_history:
-            messages.extend(conversation_history)
-        messages.append({"role": "user", "content": user_query})
-
-        response = self.client.chat.completions.create(
-            model=self.model,
-            messages=messages,
-            temperature=0,
+        """Return a raw SQLite query string."""
+        prompt = SQL_GENERATOR_PROMPT.format(
+            relevant_tables=relevant_tables,
+            schema=schema,
+            query=user_query,
         )
-        sql = response.choices[0].message.content.strip()
-        sql = re.sub(r"^```(?:sql)?", "", sql, flags=re.IGNORECASE).strip()
-        sql = re.sub(r"```$",         "", sql).strip()
+        sql = self._call_llm(prompt, temperature=GROQ_TEMPERATURE_SQL)
+        sql = _strip_sql_fences(sql)
+        print(f"[SQLGenerator] →\n{sql}\n")
         return sql
 
-    # ──────────────────────────────────────────────────────────────────────────
-    # Agent 3 — Execution Engine
-    # ──────────────────────────────────────────────────────────────────────────
+    # ── Agent 3 — Execution (with auto-fix retry) ──────────────────────────────
     def execute_sql(
-        self, sql: str, conn: sqlite3.Connection
+        self,
+        sql: str,
+        conn: sqlite3.Connection,
+        schema: str = "",
     ) -> tuple[list[dict], list[str]]:
-        try:
-            conn.row_factory = sqlite3.Row
-            cursor = conn.cursor()
-            cursor.execute(sql)
-            rows    = cursor.fetchall()
-            columns = [desc[0] for desc in cursor.description or []]
-            return [dict(r) for r in rows], columns
-        except Exception as exc:
-            raise RuntimeError(
-                f"SQL execution failed.\n\nQuery:\n{sql}\n\nError: {exc}\n"
-                f"{traceback.format_exc()}"
-            ) from exc
+        """
+        Execute *sql* against *conn*.  On failure, ask the LLM to fix the SQL
+        and retry up to MAX_SQL_RETRY_ATTEMPTS times.
 
-    # ──────────────────────────────────────────────────────────────────────────
-    # Agent 4 — Insight Generator  (history-aware)
-    # ──────────────────────────────────────────────────────────────────────────
+        Returns (rows_as_dicts, column_names).
+        Raises RuntimeError if all attempts fail.
+        """
+        last_error: str = ""
+        current_sql = sql
+
+        for attempt in range(MAX_SQL_RETRY_ATTEMPTS + 1):
+            try:
+                conn.row_factory = sqlite3.Row
+                cursor = conn.cursor()
+                cursor.execute(current_sql)
+                rows = cursor.fetchall()
+                columns = [desc[0] for desc in (cursor.description or [])]
+                result_dicts = [dict(r) for r in rows]
+                print(f"[Executor] OK — {len(result_dicts)} rows, cols: {columns}")
+                return result_dicts, columns
+
+            except Exception as exc:
+                last_error = str(exc)
+                print(f"[Executor] Attempt {attempt + 1} failed: {exc}")
+
+                if attempt < MAX_SQL_RETRY_ATTEMPTS and schema:
+                    fix_prompt = SQL_FIX_PROMPT.format(
+                        sql=current_sql, error=last_error, schema=schema
+                    )
+                    try:
+                        current_sql = _strip_sql_fences(
+                            self._call_llm(fix_prompt, temperature=0)
+                        )
+                        print(f"[Executor] Retrying with fixed SQL:\n{current_sql}\n")
+                    except Exception as fix_exc:
+                        print(f"[Executor] Fix attempt failed: {fix_exc}")
+                        break
+
+        raise RuntimeError(
+            f"SQL execution failed after {MAX_SQL_RETRY_ATTEMPTS + 1} attempt(s).\n"
+            f"Last SQL:\n{current_sql}\n\nLast error: {last_error}"
+        )
+
+    # ── Agent 4 — Insight Generator ────────────────────────────────────────────
     def generate_insights(
         self,
         query: str,
         data: list[dict[str, Any]],
-        conversation_history: list[dict] | None = None,
+        columns: list[str],
+        sql: str = "",
     ) -> dict:
-        total_rows   = len(data)
-        preview_rows = data[:20]
+        """
+        Convert query results into a structured insight dict:
+          summary, insights[], chartType, chartConfig, basis
+        """
+        total_rows = len(data)
 
-        data_prompt = f"""
-You are a data analyst presenting banking insights to a non-technical manager.
-Use plain English. Be specific. Lead with the direct answer. Avoid jargon.
+        # Guard: single-row results should never get a bar/line chart
+        # (a single bar is visually meaningless and confusing).
+        # We pass total_rows to the prompt so the LLM can self-enforce this,
+        # but we also post-process to be safe.
 
-Original question: {query}
-
-Query returned {total_rows} row(s). Showing up to 20 rows:
-{json.dumps(preview_rows, indent=2)}
-
-{METRIC_DEFINITIONS}
-
-Dataset caveats — check each one and add to 'caveats' ONLY if it applies to this result:
-1. DECEMBER UPLIFT: Travel and Groceries amounts in December are approx 30% inflated.
-   Include if results cover December figures for Travel or Groceries.
-2. ANOMALOUS TRANSACTIONS: 15 Entertainment transactions over 8000 INR at 03:00 are
-   injected test anomalies, not real customer behaviour.
-   Include if anomalous transactions appear in the results.
-3. TECH/WEST SALARY DROP: Salary frequency for Tech workers in West region is reduced
-   approx 15% in the last 2 months — intentionally injected pattern.
-   Include if result covers Tech/West income trends.
-4. NORTH/RETIRED BIAS: North region has approx 10% more Retired customers intentionally.
-   Include if result compares job_type or demographics across regions.
-5. RESOLUTION TIME UNIT: resolution_time is in HOURS (range 1-120). Always say "X hours".
-   Include if resolution_time appears in results.
-6. NEGATIVE SENTIMENT LINK: All Negative sentiment tickets are linked to Frozen or
-   Under Review accounts by design.
-   Include if sentiment data appears in results.
-7. BALANCE TYPE: accounts.balance is a running net balance in INR, not a deposit total.
-   Include if balance figures appear in results.
-8. If conversation history is provided, reference prior results where relevant
-   (e.g. comparisons, trends across queries, changes since last result).
-
-Chart-selection rules:
-- "bar"  → comparing discrete categories, regions, segments, or issue types
-- "line" → trends over time (monthly, weekly, daily)
-- "pie"  → proportions summing to a whole with 6 or fewer slices
-- "none" → single number, plain text answer, or more than 10s unordered groups
-- "none" → If the data has only 1 row (Total sums, averages) or more than 10 rows.
-- "bar"  → If the data has between 2 and 10 discrete categories.
-
-
-
-Return valid JSON ONLY. No text outside the JSON block:
-{{
-    "summary"    : "One sentence directly answering the question with the key number or finding.",
-    "insights"   : [
-        "Specific finding 1 with a number or percentage where possible",
-        "Specific finding 2 with a number or percentage where possible",
-        "Specific finding 3 — cross-table or trend observation if applicable"
-    ],
-    "chartType"  : "bar | line | pie | none",
-    "chartConfig": {{"xAxis": "exact_column_name", "yAxis": "exact_column_name"}},
-    "confidence" : "high | medium | low",
-    "caveats"    : ["Only include caveats that actually apply to this specific result"]
-}}
-        """.strip()
-
-        system_prompt = """
-You are a senior data analyst. Analyze the data and return structured JSON insights.
-If conversation history is provided, reference prior results where relevant
-(e.g. comparisons, trends across queries).
-Always return valid JSON only.
-        """.strip()
-
-        messages = [{"role": "system", "content": system_prompt}]
-        if conversation_history:
-            messages.extend(conversation_history)
-        messages.append({"role": "user", "content": data_prompt})
+        prompt = INSIGHT_GENERATOR_PROMPT.format(
+            query=query,
+            sql=sql,
+            data_sample=json.dumps(data[:MAX_SAMPLE_ROWS_INSIGHTS], indent=2),
+            total_rows=total_rows,
+            sample_size=min(MAX_SAMPLE_ROWS_INSIGHTS, total_rows),
+        )
 
         try:
-            response = self.client.chat.completions.create(
-                model=self.model,
-                messages=messages,
-                response_format={"type": "json_object"},
-                temperature=0.1,
+            raw = self._call_llm(
+                prompt, temperature=GROQ_TEMPERATURE_INSIGHTS, json_mode=True
             )
-            return json.loads(response.choices[0].message.content)
-        except Exception as e:
-            print(f"[InsightGenerator] Error: {e}")
-            return {
-                "summary"    : "Data retrieved successfully.",
-                "insights"   : ["Check the raw data table below."],
-                "chartType"  : "none",
-                "chartConfig": {},
-                "confidence" : "low",
-                "caveats"    : [],
+            result = _safe_json_parse(raw)
+        except Exception as exc:
+            print(f"[InsightGenerator] Parse error: {exc}")
+            result = {
+                "summary": "Data retrieved successfully. See the table below.",
+                "insights": [],
+                "chartType": "none",
+                "chartConfig": None,
+                "basis": None,
             }
+
+        # ── Post-processing guards ──────────────────────────────────────────
+        chart_type = result.get("chartType", "none")
+
+        # 1. Single-row result → force chart off
+        if total_rows <= 1 and chart_type in ("bar", "line"):
+            result["chartType"] = "none"
+            result["chartConfig"] = None
+
+        # 2. Pie chart with too many slices → downgrade to bar
+        if chart_type == "pie" and total_rows > 5:
+            result["chartType"] = "bar"
+
+        # 3. Validate chartConfig keys exist in the actual columns
+        if result.get("chartType") in ("bar", "line") and result.get("chartConfig"):
+            cfg = result["chartConfig"]
+            x, y = cfg.get("xAxis"), cfg.get("yAxis")
+            if x not in columns or y not in columns:
+                # Try to auto-correct: first text-like col → xAxis, first numeric → yAxis
+                text_cols = [c for c in columns if not _looks_numeric(data, c)]
+                num_cols = [c for c in columns if _looks_numeric(data, c)]
+                if text_cols and num_cols:
+                    result["chartConfig"] = {"xAxis": text_cols[0], "yAxis": num_cols[0]}
+                else:
+                    result["chartType"] = "none"
+                    result["chartConfig"] = None
+
+        # 4. Pie chart: ensure nameKey/valueKey
+        if result.get("chartType") == "pie" and result.get("chartConfig"):
+            cfg = result["chartConfig"]
+            if "nameKey" not in cfg or "valueKey" not in cfg:
+                text_cols = [c for c in columns if not _looks_numeric(data, c)]
+                num_cols = [c for c in columns if _looks_numeric(data, c)]
+                if text_cols and num_cols:
+                    result["chartConfig"] = {
+                        "nameKey": text_cols[0],
+                        "valueKey": num_cols[0],
+                    }
+                else:
+                    result["chartType"] = "none"
+
+        print(f"[InsightGenerator] chartType={result.get('chartType')} | summary={result.get('summary','')[:80]}")
+        return result
+
+    # ── Meta Response ──────────────────────────────────────────────────────────
+    def generate_meta_response(self, query: str, schema_summary: str) -> dict:
+        """Answer questions about the database structure (no SQL needed)."""
+        prompt = META_RESPONSE_PROMPT.format(
+            schema_summary=schema_summary, query=query
+        )
+        try:
+            answer = self._call_llm(prompt, temperature=0.1)
+            return {
+                "summary": answer,
+                "insights": [],
+                "chartType": "none",
+                "chartConfig": None,
+                "basis": None,
+            }
+        except Exception as exc:
+            print(f"[MetaAgent] Error: {exc}")
+            return {
+                "summary": "This database contains tables for customers, accounts, transactions, and support tickets.",
+                "insights": [],
+                "chartType": "none",
+                "chartConfig": None,
+            }
+
+    # ── Conversation-aware query enrichment ────────────────────────────────────
+    def enrich_query_with_history(
+        self,
+        query: str,
+        conversation_history: list[dict],
+    ) -> str:
+        """
+        Prepend recent conversation context to the query so follow-up questions
+        (e.g., "show me only the top 3") resolve correctly.
+
+        We inject at most the last 3 exchanges (6 messages) to keep prompts
+        from ballooning.
+        """
+        if not conversation_history:
+            return query
+
+        recent = conversation_history[-6:]
+        context_lines = []
+        for msg in recent:
+            role = "User" if msg["role"] == "user" else "Assistant"
+            context_lines.append(f"{role}: {msg['content']}")
+
+        context_block = "\n".join(context_lines)
+        return (
+            f"{query}\n\n"
+            f"[Conversation context — use this to resolve pronouns/references]\n"
+            f"{context_block}"
+        )
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Utility
+# ─────────────────────────────────────────────────────────────────────────────
+
+def _looks_numeric(data: list[dict], col: str) -> bool:
+    """Heuristic: does this column contain mostly numeric values?"""
+    if not data:
+        return False
+    sample = [row.get(col) for row in data[:10] if row.get(col) is not None]
+    if not sample:
+        return False
+    numeric_count = sum(1 for v in sample if isinstance(v, (int, float)))
+    return numeric_count / len(sample) >= 0.6
