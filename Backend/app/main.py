@@ -26,7 +26,7 @@ app.add_middleware(
 conn          = sqlite3.connect(":memory:", check_same_thread=False)
 agent_manager = AgentManager()
 session_store: dict[str, list[dict]] = {}
-_MAX_HISTORY_TURNS = 10
+_MAX_HISTORY_TURNS = 3
 
 
 def init_database() -> str:
@@ -75,11 +75,28 @@ def get_history(session_id: str) -> list[dict]:
     return history[-max_msgs:] if len(history) > max_msgs else history
 
 
-def append_turn(session_id: str, user_query: str, assistant_summary: str):
+def append_turn(session_id: str, user_query: str, sql: str):
     if session_id not in session_store:
         session_store[session_id] = []
-    session_store[session_id].append({"role": "user",      "content": user_query})
-    session_store[session_id].append({"role": "assistant", "content": assistant_summary})
+
+    session_store[session_id].append({
+        "role": "user",
+        "content": user_query
+    })
+
+    session_store[session_id].append({
+        "role": "assistant",
+        "content": f"SQL: {sql}"
+    })
+
+
+def should_use_history(query: str) -> bool:
+    keywords = [
+        "same", "that", "those", "it", "previous",
+        "earlier", "above", "last", "compare", "now"
+    ]
+    return any(k in query.lower() for k in keywords)
+
 
 
 def build_assistant_summary(sql: str, insights: dict) -> str:
@@ -106,7 +123,7 @@ class QueryRequest(BaseModel):
 async def analyze(request: QueryRequest):
     try:
         session_id = request.session_id or str(uuid.uuid4())
-        history    = get_history(session_id)
+        history = get_history(session_id) if should_use_history(request.query) else []
 
         print(f"[analyze] session={session_id}  turn={len(history)//2 + 1}")
 
@@ -125,7 +142,7 @@ async def analyze(request: QueryRequest):
         # Agent 4 — Insight Generator (history-aware)
         insights = agent_manager.generate_insights(
             request.query, data,
-            conversation_history=history,
+            conversation_history=None,
         )
 
         # Persist this turn into session memory

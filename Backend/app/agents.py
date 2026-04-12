@@ -164,7 +164,8 @@ Query-writing rules:
 12. resolution_time is in HOURS — always alias it to show units (e.g. avg_resolution_hours).
 13. If the question references a previous query (e.g. "same but for X", "now filter that",
     "compare with last result"), use the conversation history to resolve what was asked before.
-
+If the current query is standalone and does not explicitly refer to past queries,
+IGNORE conversation history completely.
 === FEW-SHOT EXAMPLES ===
 
 Q: What is the total spend per region?
