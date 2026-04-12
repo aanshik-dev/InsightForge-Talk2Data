@@ -311,7 +311,11 @@ Chart-selection rules:
 - "bar"  → comparing discrete categories, regions, segments, or issue types
 - "line" → trends over time (monthly, weekly, daily)
 - "pie"  → proportions summing to a whole with 6 or fewer slices
-- "none" → single number, plain text answer, or more than 6 unordered groups
+- "none" → single number, plain text answer, or more than 10s unordered groups
+- "none" → If the data has only 1 row (Total sums, averages) or more than 10 rows.
+- "bar"  → If the data has between 2 and 10 discrete categories.
+
+
 
 Return valid JSON ONLY. No text outside the JSON block:
 {{

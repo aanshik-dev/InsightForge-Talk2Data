@@ -7,10 +7,10 @@ export default function Footer() {
         <div className="max-w-7xl mx-auto px-6 flex flex-col md:flex-row justify-between items-center gap-8">
           <div className="flex items-center gap-3 opacity-50 text-white">
             <Icon icon="academicons:open-data" width="24" height="24" />
-            <span className="font-bold tracking-tight">ANTIGRAVITY</span>
+            <span className="font-bold tracking-tight">Talk 2 Data</span>
           </div>
           <p className="text-zinc-600 text-xs tracking-widest uppercase font-medium">
-            © 2026 Antigravity Systems. Built for the Hackathon.
+            © 2026 Talk 2 Data Systems. Built for the Hackathon.
           </p>
           <div className="flex gap-6 text-zinc-500 text-xs font-medium uppercase tracking-widest">
             <a href="#" className="hover:text-zinc-100 transition-colors">

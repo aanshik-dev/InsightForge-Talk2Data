@@ -5,9 +5,9 @@ import DataDisplay from "../Components/DataDisplay";
 
 export default function Home() {
   const [isLoading, setIsLoading] = useState(false);
-  const [results, setResults]     = useState(null);
-  const [error, setError]         = useState(null);
-  const [steps, setSteps]         = useState({
+  const [results, setResults] = useState(null);
+  const [error, setError] = useState(null);
+  const [steps, setSteps] = useState({
     selector: false,
     generator: false,
     executor: false,
@@ -20,7 +20,12 @@ export default function Home() {
   const handleQuery = async (query) => {
     setIsLoading(true);
     setError(null);
-    setSteps({ selector: true, generator: true, executor: false, insights: false });
+    setSteps({
+      selector: true,
+      generator: true,
+      executor: false,
+      insights: false,
+    });
 
     try {
       const body = { query };
@@ -49,7 +54,13 @@ export default function Home() {
         sessionIdRef.current = data.session_id;
       }
 
-      setSteps({ selector: true, generator: true, executor: true, insights: true });
+      setSteps({
+        selector: true,
+        generator: true,
+        executor: true,
+        insights: true,
+      });
+      console.log(data);
       setResults(data);
     } catch (err) {
       setError(err.message);
@@ -63,7 +74,12 @@ export default function Home() {
     sessionIdRef.current = null;
     setResults(null);
     setError(null);
-    setSteps({ selector: false, generator: false, executor: false, insights: false });
+    setSteps({
+      selector: false,
+      generator: false,
+      executor: false,
+      insights: false,
+    });
   };
 
   return (
