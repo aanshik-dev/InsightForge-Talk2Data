@@ -60,7 +60,7 @@ export default function Sidebar({ collapsed, onToggle }) {
         </div>
         {!collapsed && (
           <div className="overflow-hidden">
-            <p className="text-white font-black text-sm tracking-tight leading-none">Talk2Data</p>
+            <p className="text-white font-black text-sm tracking-tight leading-none">Insight Forge</p>
             <p className="text-violet-400 text-[9px] font-bold tracking-widest uppercase mt-0.5">v2.0</p>
           </div>
         )}

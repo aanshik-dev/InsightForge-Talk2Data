@@ -100,7 +100,9 @@ function Endpoint({ ep }) {
         >
           {ep.method}
         </span>
-        <code className="text-zinc-300 text-sm font-mono flex-1">{ep.path}</code>
+        <code className="text-zinc-300 text-sm font-mono flex-1">
+          {ep.path}
+        </code>
         <span className="text-zinc-600 text-xs hidden md:block">{ep.desc}</span>
         <Icon
           icon={open ? "solar:alt-arrow-up-bold" : "solar:alt-arrow-down-bold"}
@@ -155,14 +157,22 @@ export default function APIReference() {
         <div>
           <h1 className="text-3xl font-black text-white mb-2">API Reference</h1>
           <p className="text-zinc-500 text-sm">
-            Base URL: <code className="text-violet-400 font-mono bg-violet-500/10 px-2 py-0.5 rounded-md">http://localhost:8000</code>
+            Base URL:{" "}
+            <code className="text-violet-400 font-mono bg-violet-500/10 px-2 py-0.5 rounded-md">
+              https://insight-forge-backend.onrender.com/
+            </code>
           </p>
         </div>
 
         <div className="flex items-center gap-3 p-4 bg-amber-500/8 border border-amber-500/15 rounded-xl">
-          <Icon icon="solar:info-circle-bold-duotone" className="text-amber-400 shrink-0" width={18} />
+          <Icon
+            icon="solar:info-circle-bold-duotone"
+            className="text-amber-400 shrink-0"
+            width={18}
+          />
           <p className="text-amber-300/80 text-xs leading-relaxed">
-            All endpoints accept and return JSON unless noted. CORS is open by default for local development.
+            All endpoints accept and return JSON unless noted. CORS is open by
+            default for local development.
           </p>
         </div>
 

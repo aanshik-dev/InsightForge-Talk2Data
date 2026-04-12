@@ -1,13 +1,15 @@
-// src/services/api.js
-// Central API service — edit BASE_URL to point to your backend
+// Central API service — uses environment variable for production
 
-const BASE_URL = "http://localhost:8000";
+const BASE_URL = import.meta.env.VITE_API_URL || "http://localhost:8000";
 
 async function request(path, options = {}) {
-  const res = await fetch(`${BASE_URL}${path}`, {
+  const url = `${BASE_URL}${path}`;
+
+  const res = await fetch(url, {
     headers: { "Content-Type": "application/json" },
     ...options,
   });
+
   if (!res.ok) {
     const err = await res.json().catch(() => ({ detail: res.statusText }));
     throw new Error(err.detail || "Request failed");
@@ -29,7 +31,10 @@ export const api = {
   uploadCSV: (file) => {
     const form = new FormData();
     form.append("file", file);
-    return fetch(`${BASE_URL}/api/upload-csv`, { method: "POST", body: form }).then((r) => {
+    return fetch(`${BASE_URL}/api/upload-csv`, {
+      method: "POST",
+      body: form
+    }).then((r) => {
       if (!r.ok) throw new Error("Upload failed");
       return r.json();
     });
