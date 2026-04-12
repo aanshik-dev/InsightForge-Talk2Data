@@ -1,8 +1,8 @@
 // src/pages/Home.jsx
 import React, { useState } from "react";
 import { Icon } from "@iconify/react";
-import QueryInterface from "../components/QueryInterface";
-import DataDisplay from "../components/DataDisplay";
+import QueryInterface from "../Components/QueryInterface";
+import DataDisplay from "../Components/DataDisplay";
 import { api } from "../services/api";
 import { useHistory } from "../hooks/useHistory";
 import { useSession } from "../context/SessionContext";
