@@ -32,4 +32,7 @@ pip install fastapi[standard] google-generativeai groq python-dotenv pandas  # I
 ```
 set up your .env file by modifying the .env.example
 
-add references also
+1)add references also
+2) we didn't use a single csv file as we don't want to give whole data to the llm.
+3)nonn technical person don't havea schema how will he upload one.
+4)

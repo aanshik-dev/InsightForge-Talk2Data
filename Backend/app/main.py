@@ -1,11 +1,16 @@
+"""
+main.py — Talk-to-Data System
+"""
+
 import os
+import uuid
 import sqlite3
 import pandas as pd
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 from dotenv import load_dotenv
-from .agents import AgentManager
+from .agents import AgentManager, SCHEMA_RULES, METRIC_DEFINITIONS
 
 load_dotenv()
 
@@ -18,79 +23,142 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-# Shared in-memory database
-conn = sqlite3.connect(":memory:", check_same_thread=False)
+conn          = sqlite3.connect(":memory:", check_same_thread=False)
 agent_manager = AgentManager()
+session_store: dict[str, list[dict]] = {}
+_MAX_HISTORY_TURNS = 10
 
 
-def init_database():
-    # we just need to look into the 'Database' folder directly.
-    dataset_path = os.path.join(os.getcwd(), "Database")
-    
-    # Debug print to see exactly where it's looking
+def init_database() -> str:
+    """
+    Loads all CSVs from Backend/Database/ into the shared in-memory SQLite
+    connection. Uses __file__ so the path works regardless of where uvicorn
+    is launched from. Returns the canonical schema string from agents.py.
+    """
+    app_dir      = os.path.dirname(os.path.abspath(__file__))   # .../Backend/app/
+    backend_dir  = os.path.dirname(app_dir)                     # .../Backend/
+    dataset_path = os.path.join(backend_dir, "Database")
+
     print(f"🔍 Searching for CSVs in: {dataset_path}")
 
     if not os.path.exists(dataset_path):
         print(f"❌ ERROR: Dataset path not found at {dataset_path}")
-        return "Schema not loaded."
+        return SCHEMA_RULES + "\n" + METRIC_DEFINITIONS
 
-    schema_context = "BUSINESS METRICS & DATA DICTIONARY:\n"
-
-    # Load all CSVs into SQLite
-    for file in os.listdir(dataset_path):
+    for file in sorted(os.listdir(dataset_path)):
         if file.endswith(".csv"):
             table_name = os.path.splitext(file)[0].lower()
-            df = pd.read_csv(os.path.join(dataset_path, file))
+            file_path  = os.path.join(dataset_path, file)
+            df = pd.read_csv(file_path)
             df.to_sql(table_name, conn, if_exists="replace", index=False)
+            print(f"  ✅ Loaded {file} → table '{table_name}' ({len(df):,} rows)")
 
-            # Special handling for data dictionary to help the LLM
-            if table_name == "data_dictionary":
-                schema_context += df.to_string(index=False) + "\n"
-
-    # Build schema string from all tables except data_dictionary
     cursor = conn.cursor()
-    cursor.execute("SELECT name FROM sqlite_master WHERE type='table' AND name != 'data_dictionary';")
-    tables = [row[0] for row in cursor.fetchall()]
+    cursor.execute("SELECT name FROM sqlite_master WHERE type='table' ORDER BY name;")
+    loaded = [row[0] for row in cursor.fetchall()]
+    print(f"  📋 Tables in SQLite: {loaded}")
 
-    table_info = "\nDATABASE SCHEMA:\n"
-    for table in tables:
-        cursor.execute(f"PRAGMA table_info({table})")
-        cols = [f"{col[1]} ({col[2]})" for col in cursor.fetchall()]
-        table_info += f"- {table}: {', '.join(cols)}\n"
-
-    return schema_context + table_info
+    return SCHEMA_RULES + "\n" + METRIC_DEFINITIONS
 
 
-# Initialize global schema context
 GLOBAL_SCHEMA = init_database()
 
 
+# ---------------------------------------------------------------------------
+# Session helpers
+# ---------------------------------------------------------------------------
+def get_history(session_id: str) -> list[dict]:
+    if session_id not in session_store:
+        session_store[session_id] = []
+    history  = session_store[session_id]
+    max_msgs = _MAX_HISTORY_TURNS * 2
+    return history[-max_msgs:] if len(history) > max_msgs else history
+
+
+def append_turn(session_id: str, user_query: str, assistant_summary: str):
+    if session_id not in session_store:
+        session_store[session_id] = []
+    session_store[session_id].append({"role": "user",      "content": user_query})
+    session_store[session_id].append({"role": "assistant", "content": assistant_summary})
+
+
+def build_assistant_summary(sql: str, insights: dict) -> str:
+    bullets = "\n".join(f"- {i}" for i in insights.get("insights", []))
+    return (
+        f"SQL executed:\n```sql\n{sql}\n```\n\n"
+        f"Result summary: {insights.get('summary', '')}\n"
+        f"Key insights:\n{bullets}"
+    )
+
+
+# ---------------------------------------------------------------------------
+# Models
+# ---------------------------------------------------------------------------
 class QueryRequest(BaseModel):
     query: str
+    session_id: str | None = None
 
 
+# ---------------------------------------------------------------------------
+# Routes
+# ---------------------------------------------------------------------------
 @app.post("/api/analyze")
 async def analyze(request: QueryRequest):
     try:
-        # Agent 1 — Table Selector: find relevant tables for this query
+        session_id = request.session_id or str(uuid.uuid4())
+        history    = get_history(session_id)
+
+        print(f"[analyze] session={session_id}  turn={len(history)//2 + 1}")
+
+        # Agent 1 — Table Selector
         relevant_tables = agent_manager.select_tables(request.query, GLOBAL_SCHEMA)
 
-        # Agent 2 — SQL Generator: generate SQL using relevant tables + full schema
-        sql_query = agent_manager.generate_sql(request.query, GLOBAL_SCHEMA, relevant_tables)
+        # Agent 2 — SQL Generator (history-aware)
+        sql_query = agent_manager.generate_sql(
+            request.query, GLOBAL_SCHEMA, relevant_tables,
+            conversation_history=history,
+        )
 
-        # Agent 3 — Execution Agent: run SQL against the in-memory DB
+        # Agent 3 — Execution Engine
         data, columns = agent_manager.execute_sql(sql_query, conn)
 
-        # Agent 4 — Insight Generator: analyze results and return structured insights
-        insights = agent_manager.generate_insights(request.query, data)
+        # Agent 4 — Insight Generator (history-aware)
+        insights = agent_manager.generate_insights(
+            request.query, data,
+            conversation_history=history,
+        )
+
+        # Persist this turn into session memory
+        append_turn(session_id, request.query,
+                    build_assistant_summary(sql_query, insights))
 
         return {
+            "session_id"     : session_id,
             "data"           : data,
             "columns"        : columns,
             "sql"            : sql_query,
             "relevant_tables": relevant_tables,
             "insights"       : insights,
+            "turn"           : len(session_store[session_id]) // 2,
         }
+
     except Exception as e:
-        print(f"Error: {e}")
+        print(f"[analyze] Error: {e}")
         raise HTTPException(status_code=400, detail=str(e))
+
+
+@app.get("/api/session/{session_id}")
+async def get_session(session_id: str):
+    if session_id not in session_store:
+        raise HTTPException(status_code=404, detail="Session not found")
+    return {
+        "session_id": session_id,
+        "turns"     : len(session_store[session_id]) // 2,
+        "history"   : session_store[session_id],
+    }
+
+
+@app.delete("/api/session/{session_id}")
+async def clear_session(session_id: str):
+    session_store.pop(session_id, None)
+    return {"cleared": session_id}
