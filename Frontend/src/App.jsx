@@ -1,7 +1,7 @@
 // src/App.jsx
 import React, { useState } from "react";
 import { BrowserRouter, Routes, Route } from "react-router-dom";
-import Sidebar from "./components/Sidebar";
+import Sidebar from "./Components/Sidebar";
 import Home from "./Pages/Home";
 import Chat from "./Pages/Chat";
 import Upload from "./Pages/Upload";
