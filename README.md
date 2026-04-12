@@ -36,12 +36,8 @@ Insight Forge responds with:
 - Three specific insights drawn from the actual data
 - A chart (bar, line, or pie — automatically chosen based on the data shape)
 - The exact SQL that was run, so the answer is fully auditable 
-
-//auditable
-
-
 - Caveats flagging known data quirks (seasonal uplifts, injected anomalies, unit clarifications)
-- A confidence level (high / medium / low) so the user knows how much to rely on the result
+//not added
 
 
 
@@ -84,7 +80,7 @@ User Question
 │  Agent 1 — Table Selector   │  Reads the schema. Decides which tables
 │  (Domain Expert)            │  are needed. Never touches SQL.
 └────────────┬────────────────┘
-             │  relevant_tables: "customers, accounts, transactions"
+             │  relevant_tables: "customers, accounts, transactions, support_tickets"
              ▼
 ┌─────────────────────────────┐
 │  Agent 2 — SQL Generator    │  Generates one precise SQLite query using
@@ -101,21 +97,21 @@ User Question
              ▼
 ┌─────────────────────────────┐
 │  Agent 4 — Insight Generator│  Converts raw rows into a plain-English
-│  (Analyst)                  │  summary, 3 specific insights, chart type,
-│                             │  confidence score, and relevant caveats.
+│  (Analyst)                  │  summary, 3 specific insights and chart type,
+│                             │
 └────────────┬────────────────┘
              │
              ▼
      Structured Response
   (summary, insights, chart,
-   SQL, confidence, caveats)
+   SQL)
 ```
 
 **Each agent makes the next agent's job easier and more accurate.** The Table Selector reduces noise so the SQL Generator does not have to reason over irrelevant tables. The Execution Engine validates the SQL before anything is shown to the user. The Insight Generator turns numbers into meaning.
 
 ### Conversation Memory
 
-Insight Forge maintains **session-based conversation history**. Follow-up questions like *"now filter that by Platinum customers"* or *"compare with last month"* work correctly because each agent receives the prior turns as context. Sessions persist for up to 10 turns and can be cleared with a single button.
+Insight Forge maintains **session-based conversation history**. Follow-up questions like *"in context of the previously asked questions, now filter that by Platinum customers"* or *"compare with last month"* work correctly because each agent receives the prior turns as context. Sessions persist for up to 10 turns and can be cleared with a single button.
 
 ### Schema-Aware Prompting
 
