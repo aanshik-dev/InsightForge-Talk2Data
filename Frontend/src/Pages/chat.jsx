@@ -1,4 +1,3 @@
-// src/pages/Chat.jsx
 import React, { useState, useRef, useEffect } from "react";
 import { Icon } from "@iconify/react";
 import { motion, AnimatePresence } from "framer-motion";

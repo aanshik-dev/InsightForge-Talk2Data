@@ -1,4 +1,3 @@
-// src/pages/Home.jsx
 import React, { useState } from "react";
 import { Icon } from "@iconify/react";
 import QueryInterface from "../Components/QueryInterface";

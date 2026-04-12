@@ -1,4 +1,3 @@
-// src/hooks/useHistory.js
 import { useState, useCallback } from "react";
 
 const STORAGE_KEY = "t2d_query_history";

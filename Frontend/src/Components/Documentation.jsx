@@ -1,4 +1,3 @@
-// src/Components/Documentation.jsx
 import React, { useState } from "react";
 import { Icon } from "@iconify/react";
 import { motion, AnimatePresence } from "framer-motion";

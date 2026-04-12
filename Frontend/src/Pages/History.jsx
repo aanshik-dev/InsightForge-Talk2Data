@@ -1,4 +1,3 @@
-// src/pages/History.jsx
 import React from "react";
 import { Icon } from "@iconify/react";
 import { useHistory } from "../hooks/useHistory";
