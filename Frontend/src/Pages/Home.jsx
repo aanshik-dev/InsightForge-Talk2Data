@@ -1,34 +1,40 @@
-import React, { useState } from "react";
+import React, { useState, useRef } from "react";
 import { Icon } from "@iconify/react";
 import QueryInterface from "../Components/QueryInterface";
 import DataDisplay from "../Components/DataDisplay";
 
 export default function Home() {
   const [isLoading, setIsLoading] = useState(false);
-  const [results, setResults] = useState(null);
-  const [error, setError] = useState(null);
-  const [steps, setSteps] = useState({
+  const [results, setResults]     = useState(null);
+  const [error, setError]         = useState(null);
+  const [steps, setSteps]         = useState({
     selector: false,
     generator: false,
     executor: false,
     insights: false,
   });
 
+  // Persists across renders — stores the session_id returned by the first query
+  const sessionIdRef = useRef(null);
+
   const handleQuery = async (query) => {
     setIsLoading(true);
     setError(null);
-    setSteps({
-      selector: true,
-      generator: true,
-      executor: false,
-      insights: false,
-    });
+    setSteps({ selector: true, generator: true, executor: false, insights: false });
 
     try {
+      const body = { query };
+
+      // If we already have a session_id from a previous query, send it back
+      // so the backend can retrieve the conversation history for this session.
+      if (sessionIdRef.current) {
+        body.session_id = sessionIdRef.current;
+      }
+
       const response = await fetch("http://localhost:8000/api/analyze", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ query }),
+        body: JSON.stringify(body),
       });
 
       if (!response.ok) {
@@ -36,19 +42,28 @@ export default function Home() {
         throw new Error(errData.detail || "Analysis failed");
       }
 
-      setSteps({
-        selector: true,
-        generator: true,
-        executor: true,
-        insights: true,
-      });
       const data = await response.json();
+
+      // Store the session_id for the next query
+      if (data.session_id) {
+        sessionIdRef.current = data.session_id;
+      }
+
+      setSteps({ selector: true, generator: true, executor: true, insights: true });
       setResults(data);
     } catch (err) {
       setError(err.message);
     } finally {
       setIsLoading(false);
     }
+  };
+
+  // Call this to start a brand-new conversation (e.g. a "New Chat" button)
+  const handleNewSession = () => {
+    sessionIdRef.current = null;
+    setResults(null);
+    setError(null);
+    setSteps({ selector: false, generator: false, executor: false, insights: false });
   };
 
   return (
@@ -64,6 +79,16 @@ export default function Home() {
             Talk2Data uses a multi-agent architecture to transform natural
             language into verified SQL insights with transparent data sources.
           </p>
+
+          {/* New session button — only shown once a session has started */}
+          {sessionIdRef.current && (
+            <button
+              onClick={handleNewSession}
+              className="mt-2 px-4 py-1.5 rounded-full border border-zinc-700 text-xs text-zinc-400 hover:border-zinc-500 hover:text-zinc-200 transition-colors"
+            >
+              Start new conversation
+            </button>
+          )}
         </section>
 
         {/* Query Section */}
