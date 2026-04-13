@@ -3,11 +3,15 @@
 > **Ask questions in plain English. Get verified, explainable answers from your data. No SQL. No dashboards. No waiting.**
 
 ---
+
 ## Live Demo
- 
-**Link** : https://insight-forge-t2d.vercel.app/
+
+**Link** : [Insight Forge - Talk to Data](https://insight-forge-t2d.vercel.app/)
+
+> NOTE : _The backend is hosted on `Render.com` under free tier, so first query response might take 30 - 50 seconds, as their server goes to sleep mode after 15 min of inactivity. We appreciate your patience!_
 
 ---
+
 ## The Problem
 
 Data is everywhere. Insight is not.
@@ -16,11 +20,11 @@ Business users, analysts, and managers sit on top of rich datasets every day —
 
 The result: delayed decisions, frustrated teams, and data that quietly collects dust.
 
-| Problem | Reality |
-|---|---|
-| **Too many steps** | BI tools require filters, date pickers, drill-downs, and exports — none of which map to how humans actually think |
-| **No trust in the output** | Numbers appear without explanation. Users don't know which metric was used, what was included, or why |
-| **Requires technical skill** | SQL, Python, pivot tables — any of these become a barrier the moment a non-technical user hits a wall |
+| Problem                      | Reality                                                                                                           |
+| ---------------------------- | ----------------------------------------------------------------------------------------------------------------- |
+| **Too many steps**           | BI tools require filters, date pickers, drill-downs, and exports — none of which map to how humans actually think |
+| **No trust in the output**   | Numbers appear without explanation. Users don't know which metric was used, what was included, or why             |
+| **Requires technical skill** | SQL, Python, pivot tables — any of these become a barrier the moment a non-technical user hits a wall             |
 
 InsightForge removes all three barriers.
 
@@ -30,9 +34,10 @@ InsightForge removes all three barriers.
 
 InsightForge is a **multi-agent, natural language analytics system**. A user types a question like:
 
-> *Compare profits of different months.*
+> _Compare profits of different months._
 
 InsightForge responds with:
+
 - A direct plain-English answer with the key number
 - Specific insights drawn from the actual data
 - A chart (bar, line, or pie — automatically chosen based on data shape)
@@ -42,10 +47,13 @@ InsightForge responds with:
 No dashboards. No filters. No SQL. One text box.
 
 ---
+
 ## Target Users
+
 - Business analysts and operations teams who need data answers without writing SQL
 - Branch managers and relationship managers tracking customer, account, and ticket metrics
 - Non-technical founders and SMB owners who want to query their own CSV data instantly
+
 ---
 
 ## Architecture — 4-Agent Pipeline
@@ -53,32 +61,33 @@ No dashboards. No filters. No SQL. One text box.
 Instead of one LLM call (question in, SQL out), InsightForge uses a four-agent pipeline where each agent has a single, bounded responsibility:
 
 ```
-User Question
-      │
-      ▼
+        User Question
+             │
+             ▼
 ┌─────────────────────────────┐
+│                             │
 │  Agent 1 — Table Selector   │  Reads the schema. Returns only the
 │                             │  relevant table names. Never touches SQL.
 └────────────┬────────────────┘
              │  relevant_tables: "customers, accounts, transactions"
              ▼
 ┌─────────────────────────────┐
-│  Agent 2 — SQL Generator    │  Writes one precise SQLite query using
-│                             │  only the relevant tables, schema rules,
+│                             │  Writes one precise SQLite query using
+│   Agent 2 — SQL Generator   │  only the relevant tables, schema rules,
 │                             │  and metric definitions.
 └────────────┬────────────────┘
              │  raw SQL
              ▼
 ┌─────────────────────────────┐
-│  Agent 3 — Execution Engine │  Runs the SQL against in-memory SQLite.
-│                             │  On failure: auto-corrects and retries
+│                             │  Runs the SQL against in-memory SQLite.
+│  Agent 3 — Execution Engine │  On failure: auto-corrects and retries
 │                             │  (up to 2 attempts with LLM fix).
 └────────────┬────────────────┘
              │  data rows
              ▼
 ┌─────────────────────────────┐
-│  Agent 4 — Insight Generator│  Converts raw rows into a plain-English
-│                             │  summary, specific insights, chart type,
+│                             │  Converts raw rows into a plain-English
+│ Agent 4 — Insight Generator │  summary, specific insights, chart type,
 │                             │  and ranking basis if applicable.
 └────────────┬────────────────┘
              │
@@ -93,21 +102,19 @@ A single call conflates structured query generation with natural language explan
 **Why only relevant tables are passed to Agent 2:**
 The full schema is never sent to the SQL Generator wholesale. Agent 1 first identifies which tables are actually needed, and only those are passed forward. This keeps the context tight, reduces hallucination of irrelevant columns, and makes the system more accurate as the database grows.
 
-### Meta Question Detection
+### Meta Data Question Detection
 
-Questions about the database structure itself — *"what tables exist?"*, *"what columns does X have?"* — are detected automatically and answered directly without generating any SQL. The response is specific and clear rather than vague or evasive.
+Questions about the database structure itself — _"what tables exist?"_, _"what columns does X have?"_ — are detected automatically and answered directly without generating any SQL. The response is specific and clear rather than vague or evasive.
 
 ### Conversation Memory
 
-InsightForge maintains session-based conversation history. Follow-up questions like *"now filter that by Platinum customers"* or *"compare with last month"* work correctly because each agent receives the prior 3 exchanges as context. History is stored server-side (last 10 exchanges, 20 messages) and can be cleared at any time.
+InsightForge maintains session-based conversation history. Follow-up questions like _"now filter that by Platinum customers"_ or _"compare with last month"_ work correctly because each agent receives the prior 3 exchanges as context. History is stored server-side (last 10 exchanges, 20 messages) and can be cleared at any time.
 
 ### Transparent Ranking
 
-For any question with an ambiguous ranking ("top customer", "best region") the system always states the metric used in the `basis` field — e.g. *"Ranked by cumulative order value (total revenue)"*. Users are never left wondering why a number appeared.
+For any question with an ambiguous ranking ("top customer", "best region") the system always states the metric used in the `basis` field — e.g. _"Ranked by cumulative order value (total revenue)"_. Users are never left wondering why a number appeared.
 
 ---
-
-
 
 ## Project Structure
 
@@ -118,16 +125,17 @@ TALKTODATA/
 │   │   ├── agents.py               # Multi-agent logic (core AI pipeline)
 │   │   ├── main.py                 # FastAPI app & API endpoints
 │   │   ├── prompts.py              # Prompt engineering logic
-│   │   ├── settings.py             # Configuration & environment handling
+│   │   └── settings.py             # Configuration & environment handling
 │   │
 │   ├── Database/
 │   │   ├── accounts.csv            # Account-level data
 │   │   ├── customers.csv           # Customer demographics
 │   │   ├── transactions.csv        # Financial transactions
 │   │   ├── support_tickets.csv     # Customer support records
-│   │   ├── schema.md               # Database schema definition
+│   │   └── schema.md               # Database schema definition
 │   │
 │   ├── .env.example                # Example env template
+│   └── requirements.txt            # Python dependencies
 │
 ├── Frontend/
 │   ├── public/                     # Static assets
@@ -138,38 +146,36 @@ TALKTODATA/
 │   │   │   ├── DataDisplay.jsx     # Displays query results & insights
 │   │   │   ├── Documentation.jsx   # Project documentation UI
 │   │   │   ├── QueryInterface.jsx  # Input box & query handling
-│   │   │   ├── Sidebar.jsx         # Sidebar navigation
+│   │   │   └── Sidebar.jsx         # Sidebar navigation
 │   │   │
 │   │   ├── context/
-│   │   │   ├── SessionContext.jsx  # Manages session state
+│   │   │   └── SessionContext.jsx  # Manages session state
 │   │   │
 │   │   ├── hooks/
-│   │   │   ├── useHistory.js       # Query history management
+│   │   │   └── useHistory.js       # Query history management
 │   │   │
 │   │   ├── Pages/
 │   │   │   ├── Chat.jsx            # Main chat interface
 │   │   │   ├── History.jsx         # Query history page
 │   │   │   ├── Home.jsx            # Landing page
-│   │   │   ├── Upload.jsx          # Dataset upload UI
+│   │   │   └── Upload.jsx          # Dataset upload UI
 │   │   │
 │   │   ├── services/
-│   │   │   ├── api.js              # API communication layer
+│   │   │   └── api.js              # API communication layer
 │   │   │
 │   │   ├── App.jsx                 # Root component
 │   │   ├── index.css               # Global styles (Tailwind)
-│   │   ├── main.jsx                # React entry point
+│   │   └── main.jsx                # React entry point
 │   │
 │   ├── .gitignore                  # Git ignore rules
 │   ├── eslint.config.js            # ESLint configuration
 │   ├── index.html                  # HTML template
 │   ├── package.json                # Project dependencies
 │   ├── package-lock.json           # Lock file
-│   ├── vite.config.js              # Vite configuration
-│   ├── README.md                   # Frontend documentation
-│                       
+│   └── vite.config.js              # Vite configuration
+│
 ├── .gitignore                      # Root git ignore
-├── README.md                       # Main project documentation
-└── requirements.txt                # Python dependencies
+└── README.md                       # Main project documentation
 ```
 
 ---
@@ -187,7 +193,7 @@ TALKTODATA/
 ### Step 1 — Clone the repository
 
 ```bash
-git clone <your-repo-url>
+git clone https://github.com/aanshik-dev/Insight-Forge_Talk2Data.git
 cd Insight-Forge_Talk2Data
 ```
 
@@ -242,15 +248,16 @@ Non-technical users can upload their own CSV files from the **Custom Data** page
 4. Creates an isolated in-memory session scoped to that file
 5. Routes to either one-shot query mode or full conversational chat
 6. uploading custom data and chating with that, will land in chat section where in the top there is a source toggling section to let user decide whether he wants to chat with our database or his own custom one.
-#### Note: Each uploaded file is completely isolated from the default database and from other uploads. Data is held in memory for the session only and is not written to disk.
+
+> _Note: Each uploaded file is completely isolated from the default database and from other uploads. Data is held in memory for the session only and is not written to disk._
 
 <img src="images/customdata.png" width="600" alt="Demo" /><br>
 
-
 ---
+
 ## Usage Examples
 
-### Basic question
+### ✅ Basic question
 
 ```
 What is the total salary income by region?
@@ -260,21 +267,22 @@ Returns a bar chart of revenue per region with exact INR figures.
 
 ---
 
-### Trend analysis
+### ✅ Trend analysis
 
 ```
 Show me monthly spending trends for the last 6 months
 ```
+
 Returns a line chart of spend over time, with a caveat flagging December's seasonal uplift if December is included.
 
 <img src="images/query1.png" width="600" alt="Demo" /><br>
 
 ---
 
-### Anomaly detection
+### ✅ Anomaly detection
 
 ```
-Are there any suspicious high-value entertainment transactions at unusual hours?   
+Are there any suspicious high-value entertainment transactions at unusual hours?
 ```
 
 Returns the injected anomalous transactions.
@@ -283,7 +291,7 @@ Returns the injected anomalous transactions.
 
 ---
 
-### Compliance and risk
+### ✅ Compliance and risk
 
 ```
 Which customers with frozen accounts have raised negative sentiment support tickets?
@@ -297,13 +305,13 @@ Returns a cross-table result joining customers, accounts, and support_tickets �
 
 All prompts are in `backend/app/prompts.py`. Edit them freely without touching any logic:
 
-| Prompt constant | What it controls |
-|---|---|
-| `TABLE_SELECTOR_PROMPT` | How the agent identifies relevant tables |
-| `SQL_GENERATOR_PROMPT` | SQL style, row limits, ranking rules, aliases |
+| Prompt constant            | What it controls                                           |
+| -------------------------- | ---------------------------------------------------------- |
+| `TABLE_SELECTOR_PROMPT`    | How the agent identifies relevant tables                   |
+| `SQL_GENERATOR_PROMPT`     | SQL style, row limits, ranking rules, aliases              |
 | `INSIGHT_GENERATOR_PROMPT` | Summary tone, insight format, chart selection, basis field |
-| `META_RESPONSE_PROMPT` | How schema/structure questions are answered |
-| `SQL_FIX_PROMPT` | Template used for automatic error correction |
+| `META_RESPONSE_PROMPT`     | How schema/structure questions are answered                |
+| `SQL_FIX_PROMPT`           | Template used for automatic error correction               |
 
 Model and execution settings are in `backend/app/settings.py`:
 
@@ -317,21 +325,21 @@ MAX_SQL_RETRY_ATTEMPTS = 2               # Auto-fix retries on SQL failure
 Frontend API base URL is in `frontend/src/services/api.js`:
 
 ```js
-const BASE_URL = "http://localhost:8000";  // Change for production deployment
+const BASE_URL = "http://localhost:8000"; // Change for production deployment
 ```
 
 ---
 
 ## API Reference
 
-| Method | Path | Description |
-|---|---|---|
-| `POST` | `/api/analyze` | Run a natural language query |
-| `POST` | `/api/upload-csv` | Upload a CSV file, returns `session_id` |
-| `GET` | `/api/schema` | Get schema for a session |
+| Method | Path                 | Description                              |
+| ------ | -------------------- | ---------------------------------------- |
+| `POST` | `/api/analyze`       | Run a natural language query             |
+| `POST` | `/api/upload-csv`    | Upload a CSV file, returns `session_id`  |
+| `GET`  | `/api/schema`        | Get schema for a session                 |
 | `POST` | `/api/clear-history` | Clear conversation history for a session |
-| `GET` | `/api/health` | Health check and active session list |
-| `GET` | `/api/sessions` | List all active sessions with metadata |
+| `GET`  | `/api/health`        | Health check and active session list     |
+| `GET`  | `/api/sessions`      | List all active sessions with metadata   |
 
 **Request body — `/api/analyze`:**
 
@@ -376,40 +384,42 @@ See the in-app **API Reference** page for full endpoint documentation.
 
 ## Tech Stack
 
-| Layer | Technology | Purpose |
-|---|---|---|
-| Backend language | Python 3.11+ | Core application logic |
-| API framework | FastAPI | REST API with async support |
-| Database | SQLite (in-memory) | Zero-dependency query execution |
-| Data loading | Pandas | CSV ingestion into SQLite |
-| LLM provider | Groq (free tier) | Fast LLM inference |
-| LLM model | `llama-3.3-70b-versatile` | SQL generation and insight synthesis |
-| Environment | python-dotenv | API key management |
-| Frontend | React 18 + Vite | UI framework and build |
-| Routing | React Router DOM | Client-side navigation |
-| Styling | Tailwind CSS | Utility-first CSS |
-| Charts | Recharts | Bar, line, pie chart rendering |
-| Animation | Framer Motion | Page and component transitions |
-| Icons | Iconify (Solar pack) | Icon library |
+| Layer            | Technology                | Purpose                              |
+| ---------------- | ------------------------- | ------------------------------------ |
+| Backend language | Python 3.11+              | Core application logic               |
+| API framework    | FastAPI                   | REST API with async support          |
+| Database         | SQLite (in-memory)        | Zero-dependency query execution      |
+| Data loading     | Pandas                    | CSV ingestion into SQLite            |
+| LLM provider     | Groq (free tier)          | Fast LLM inference                   |
+| LLM model        | `llama-3.3-70b-versatile` | SQL generation and insight synthesis |
+| Environment      | python-dotenv             | API key management                   |
+| Frontend         | React 18 + Vite           | UI framework and build               |
+| Routing          | React Router DOM          | Client-side navigation               |
+| Styling          | Tailwind CSS              | Utility-first CSS                    |
+| Charts           | Recharts                  | Bar, line, pie chart rendering       |
+| Animation        | Framer Motion             | Page and component transitions       |
+| Icons            | Iconify (Solar pack)      | Icon library                         |
 
 ---
+
 ## Features
 
-| Feature | Description |
-|---|---|
-| Natural language → SQL | 4-agent pipeline: table selection → SQL generation → execution → insight |
-| Meta question handling | "What tables exist?" answered directly — no SQL generated |
-| SQL auto-fix + retry | Failed queries automatically corrected by LLM and retried (up to 2x) |
-| Conversational chat | Multi-turn context across up to 3 prior exchanges |
-| Custom CSV upload | Upload any CSV; schema extracted automatically — no technical knowledge required |
-| Auto visualization | Bar (comparisons), line (trends), pie (proportions ≤ 8 slices), none (single values) |
-| SQL transparency | Generated SQL hidden by default, available via collapsible dropdown |
-| Local query history | Last 50 queries stored in browser localStorage |
-| Session isolation | Default database and uploaded CSVs are fully separate sessions |
-| Collapsible sidebar | Navigation across Home, Chat, Upload, History, Docs, API Reference |
-Suggesting Question | Surfacing example questions on load to guide new users
+| Feature                | Description                                                                          |
+| ---------------------- | ------------------------------------------------------------------------------------ |
+| Natural language → SQL | 4-agent pipeline: table selection → SQL generation → execution → insight             |
+| Meta question handling | "What tables exist?" answered directly — no SQL generated                            |
+| SQL auto-fix + retry   | Failed queries automatically corrected by LLM and retried (up to 2x)                 |
+| Conversational chat    | Multi-turn context across up to 3 prior exchanges                                    |
+| Custom CSV upload      | Upload any CSV; schema extracted automatically — no technical knowledge required     |
+| Auto visualization     | Bar (comparisons), line (trends), pie (proportions ≤ 8 slices), none (single values) |
+| SQL transparency       | Generated SQL hidden by default, available via collapsible dropdown                  |
+| Local query history    | Last 50 queries stored in browser localStorage                                       |
+| Session isolation      | Default database and uploaded CSVs are fully separate sessions                       |
+| Collapsible sidebar    | Navigation across Home, Chat, Upload, History, Docs, API Reference                   |
+| Suggesting Question    | Surfacing example questions on load to guide new users                               |
 
 ---
+
 ## Limitations
 
 - **In-memory only** — the SQLite database and all session state reset on server restart. Sessions are not persisted to disk.
@@ -420,10 +430,12 @@ Suggesting Question | Surfacing example questions on load to guide new users
 ---
 
 ## Future Improvements
+
 - Voice Input : Accept spoken question and narrate summaries back.
 - Export : Download result as CSV or the chart as png directly from UI.
 
 ---
+
 ## Open Source Compliance
 
 - This project is submitted under Apache License 2.0 in accordance with the NatWest Group hackathon term
@@ -431,11 +443,12 @@ Suggesting Question | Surfacing example questions on load to guide new users
 - All commits are signed off in compliance with the Developer Certificate of Origin (DCO):
 
 - git commit -s -m "your commit message"
-All libraries used are open-source and Apache 2.0 / MIT compatible:
+  All libraries used are open-source and Apache 2.0 / MIT compatible:
 
 - FastAPI (MIT), Uvicorn (BSD), Pandas (BSD), Groq Python SDK (Apache 2.0)
-React (MIT), Vite (MIT), Tailwind CSS (MIT), React Router (MIT), Iconify (MIT)
-No proprietary data, confidential company information, or real PII is included in this repository.
+  React (MIT), Vite (MIT), Tailwind CSS (MIT), React Router (MIT), Iconify (MIT)
+  No proprietary data, confidential company information, or real PII is included in this repository.
+
 ---
 
 ## References
@@ -453,4 +466,4 @@ No proprietary data, confidential company information, or real PII is included i
 
 ---
 
-*Built for the NatWest Group — Code for Purpose India Hackathon.*
+_Built for the NatWest Group — Code for Purpose India Hackathon._
